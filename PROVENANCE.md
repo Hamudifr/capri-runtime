@@ -12,6 +12,7 @@ History before split stays in Capri git history; tag `pre-runtime-split` marks t
 - tests/test_skill_validation.py: repo-level skill count proof moved to Capri knowledge.yml (see PROVENANCE note in file if adapted).
 - pyproject.toml: repository/issues URLs point at capri-runtime.
 - skills/*/scripts/*.py -> tools/skill-scripts/<skill>/scripts/*.py (checkers outside knowledge).
+- skills/capri-evolution/references/claims.jsonl -> tools/skill-data/capri-evolution/claims.jsonl (machine data outside knowledge).
 - docs/{RUNTIME,EVAL_HARNESS,HOST_GATE_WIRING,PYTHON_SUPPORT_POLICY,QUANTUM_CONTROL,RUN_CONTRACT}.md + docs/db/ + skills/SPEC.md copied verbatim (contract tests read them); canonical knowledge remains Capri.
 
 ## Source manifest (sha256 of source file at split)
@@ -303,3 +304,4 @@ History before split stays in Capri git history; tag `pre-runtime-split` marks t
 - `b801a6b411019d7ffe4c22dc8d2d109b94db2e29316fdb01e5323911a24b4363` tests/test_worker_protocol.py
 - `932836a2219bcb818cb3e75ea50e4239960438aee92e3ea1ef379148af9048f8` tests/test_worker_registry.py
 - `118a41d454ccd6d8c76e183dce001205ccc060a4b39fdb0f986b5cee8df16248` tests/test_worker_transport.py
+- `c3d6608db0f7beea5c6aa377e055f30effa48ec8a0abb1f2e6d961ba6c395b78` skills/capri-evolution/references/claims.jsonl -> tools/skill-data/capri-evolution/claims.jsonl
