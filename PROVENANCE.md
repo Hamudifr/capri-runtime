@@ -9,7 +9,7 @@ History before split stays in Capri git history; tag `pre-runtime-split` marks t
 - .github/workflows/codeql.yml: python matrix only (TypeScript stays in Capri).
 - .github/workflows/quality.yml: skills-validate-root steps removed (knowledge proof runs in Capri knowledge.yml against pinned runtime); notion-live-smoke job removed (secrets stay in Capri).
 - tests/test_readme_badges.py: required badges quality+codeql (keep-alive stays in Capri).
-- tests/test_skill_validation.py: repo-level skill count proof moved to Capri knowledge.yml (see PROVENANCE note in file if adapted).
+- tests/test_skill_validation.py + tests/test_discord_relay.py: repo-level proofs (skill count, secret workflow text) moved to Capri knowledge.yml via CAPRI_KNOWLEDGE_ROOT; skipped in runtime CI with stated reason.
 - pyproject.toml: repository/issues URLs point at capri-runtime.
 - skills/*/scripts/*.py -> tools/skill-scripts/<skill>/scripts/*.py (checkers outside knowledge).
 - skills/capri-evolution/references/claims.jsonl -> tools/skill-data/capri-evolution/claims.jsonl (machine data outside knowledge).

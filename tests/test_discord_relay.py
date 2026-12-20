@@ -179,8 +179,13 @@ class DiscordDeliveryTests(unittest.TestCase):
         self.assertNotIn(MESSAGE_ID, output.getvalue())
 
     def test_workflow_uses_secret_and_has_no_public_issue_diagnostic(self):
+        # Secret workflow stays in Hamudifr/Capri; its knowledge.yml runs
+        # this test with CAPRI_KNOWLEDGE_ROOT set.
+        knowledge = os.environ.get("CAPRI_KNOWLEDGE_ROOT")
+        if not knowledge:
+            self.skipTest("knowledge root not provided; proof runs in Capri knowledge.yml")
         workflow = (
-            Path(__file__).resolve().parents[1]
+            Path(knowledge)
             / ".github"
             / "workflows"
             / "discord-relay.yml"
@@ -189,7 +194,7 @@ class DiscordDeliveryTests(unittest.TestCase):
         self.assertIn("permissions: {}", workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
         self.assertIn(
-            "https://raw.githubusercontent.com/Hamudifr/Capri/${GITHUB_SHA}/capri_runtime/discord_relay.py",
+            "https://raw.githubusercontent.com/Hamudifr/capri-runtime/${RUNTIME_SHA}/capri_runtime/discord_relay.py",
             workflow,
         )
         self.assertIn(r"^[0-9a-f]{40}$", workflow)
@@ -199,7 +204,7 @@ class DiscordDeliveryTests(unittest.TestCase):
         self.assertNotIn("webhook:", workflow)
         self.assertNotIn("gh issue create", workflow)
         self.assertNotIn("Report to Issue", workflow)
-        fetch_step = workflow.split("Fetch helper from this immutable workflow revision", 1)[1].split(
+        fetch_step = workflow.split("Fetch helper from pinned capri-runtime revision", 1)[1].split(
             "Deliver verified Discord message", 1
         )[0]
         self.assertNotIn("DISCORD_WEBHOOK_URL", fetch_step)
