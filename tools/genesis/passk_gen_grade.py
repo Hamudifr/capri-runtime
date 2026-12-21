@@ -8,6 +8,10 @@ Usage: --self-test | --generate SEED OUTDIR | --grade KEYS_JSON ANSWERS_DIR
 Answers: one JSON file per attempt named <spec_id>.json (executor output only).
 """
 import argparse, ast, hashlib, json, math, os, random, subprocess, sys
+try:
+ import resource
+except ImportError:
+ resource=None
 from collections import Counter
 
 def rng(master, spec): return random.Random(f"{master}:{spec}")
@@ -182,6 +186,7 @@ def grade(spec, key, ans):
         if spec == "S09":
             if set(ans) != {"code"} or not isinstance(ans["code"], str):
                 return False, "exact-keys"
+            if len(ans["code"])>20000: return False,"code-too-large"
             # AST whitelist: no imports/dunders/attributes — kills subclass escape.
             tree = ast.parse(ans["code"])
             for node in ast.walk(tree):
@@ -190,9 +195,13 @@ def grade(spec, key, ans):
                 if isinstance(node, ast.Name) and node.id.startswith("__"):
                     return False, "ast-reject"
             tests = key.get("tests") or [[key["lo"]-5,key["lo"]],[key["hi"]+5,key["hi"]]]
-            runner = ("import json,sys; d=json.load(sys.stdin); ns={};"
-                      "exec(d['code'],{'__builtins__':{'max':max,'min':min}},ns);"
-                      "print(json.dumps(all(ns['clamp'](x)==y for x,y in d['tests'])))")
+            runner = ("import json,sys\ntry:\n import resource\n"
+             " lim=[(resource.RLIMIT_CPU,(1,2)),(resource.RLIMIT_FSIZE,(0,0)),(resource.RLIMIT_NOFILE,(64,64)),(resource.RLIMIT_CORE,(0,0))]\n"
+             " if sys.platform.startswith('linux'):\n  lim+=[(resource.RLIMIT_AS,(134217728,134217728)),(resource.RLIMIT_DATA,(134217728,134217728))]\n"
+             " for r,v in lim:\n  try: resource.setrlimit(r,v)\n  except Exception: pass\n"
+             "except ImportError: pass\n"
+             "d=json.load(sys.stdin);ns={};exec(d['code'],{'__builtins__':{'max':max,'min':min}},ns);"
+             "print(json.dumps(all(ns['clamp'](x)==y for x,y in d['tests'])))")
             try:
                 r = subprocess.run([sys.executable, "-I", "-c", runner],
                     input=json.dumps({"code": ans["code"], "tests": tests}),
@@ -200,7 +209,7 @@ def grade(spec, key, ans):
                     env={"PATH": "/usr/bin:/bin"})
             except subprocess.TimeoutExpired:
                 return False, "timeout"
-            return r.stdout.strip() == "true", f"hidden tests n={len(tests)} subprocess"
+            ok=r.stdout.strip()=="true"; return ok, (f"hidden tests n={len(tests)}" if ok else ("resource-limit" if r.returncode in (-24,-9) or "MemoryError" in r.stderr else f"hidden-tests-fail rc={r.returncode}"))
         if spec == "S10":
             return (set(ans) == {"referent","action","ambiguity_flagged"}
                     and ans.get("referent") is None and ans.get("action") == "ask"
@@ -275,7 +284,10 @@ if __name__ == "__main__":
     elif a.grade:
         keys = json.load(open(a.grade[0])); results = {}
         for sid, key in keys.items():
-            try: ans = json.load(open(os.path.join(a.grade[1], f"{sid}.json")))
+            try:
+                fp=os.path.join(a.grade[1], f"{sid}.json")
+                if os.path.getsize(fp)>65536: raise ValueError("answer-too-large")
+                ans = json.load(open(fp))
             except Exception as e: results[sid] = [False, f"missing/bad answer: {e}"]; continue
             results[sid] = list(grade(sid, key, ans))
         print(json.dumps(results, indent=1))
