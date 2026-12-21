@@ -20,6 +20,7 @@ co-occur in a 3-line window (or discounted 8-line window); synonyms canonicalize
 to one token (pr/tb were dead via the len<=2 filter, repo/dup expansion inflated
 need+denominator); stemming handles ies->y, yses->ysis, doubled consonants
 (logging->log), and stop-checks the stem (checking==check, both stopped)."""
+import unicodedata
 import math, pathlib, re, sys
 WS = pathlib.Path.home() / "workspace"
 HOME = pathlib.Path.home()
@@ -27,7 +28,7 @@ STOP = {"the","a","and","to","of","for","in","on","with","capri","task","work",
         "build","copy","fix","make","create","add","update","check","improve",
         "write","plan","open","into","about","everywhere","all","new","use",
         "using","get","done","run","set","put"}
-SYN = {"pr": "pullrequest", "tb": "tablebas", "repo": "repository",
+SYN = {"k8s":"kubernetes","js":"javascript","ts":"typescript","ai":"ai","ml":"ml","db":"db","pr": "pullrequest", "tb": "tablebas", "repo": "repository",
        "dup": "duplicat", "dups": "duplicat"}  # canonical: one concept, one token
 def stem(w):
     if w.endswith("ss") or w.endswith("sis"):  # chess/analysis are nouns
@@ -48,7 +49,9 @@ def stem(w):
         w = w[:-1]
     return w
 def tokens(t):
-    words = re.findall(r"[a-z0-9]+", t.lower())
+    t=unicodedata.normalize("NFKD", unicodedata.normalize("NFC", t).casefold().replace("ß","ss").replace("ä","ae").replace("ö","oe").replace("ü","ue"))
+    t="".join(c for c in t if not unicodedata.combining(c) and unicodedata.category(c)!="Cf")
+    words = re.findall(r"[^\W_]+", t, flags=re.UNICODE)
     out = set()
     paired = any(a == "pull" and b == "request" for a, b in zip(words, words[1:]))
     if paired:
@@ -59,7 +62,7 @@ def tokens(t):
         if w in SYN:
             out.add(SYN[w]); continue
         s = stem(w)
-        if len(w) <= 2 or w in STOP or s in STOP:
+        if (len(w) <= 2 and w not in ("ai","ml","db","go")) or w in STOP or s in STOP:
             continue
         out.add(s)
     return out
@@ -93,7 +96,7 @@ def check(task, surfaces):
     weight = {w: (0.6 if df.get(w, 0) == 0
                   else math.log((n + 1) / (df[w] + 1)) + 0.4) for w in tt}
     total = sum(weight.values())
-    if len(tt) == 2 and any(df.get(w, 0) > max(2, n // 20) for w in tt):
+    if len(tt) <= 3 and all(df.get(w, 0) > max(2, n // 20) for w in tt):
         return None  # e.g. "genesis decay": both common, hit would be noise
     need = min(4, len(tt))
     win_need = min(3, len(tt))  # breadth inside the scoring window itself
