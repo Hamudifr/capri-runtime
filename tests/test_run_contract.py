@@ -104,5 +104,43 @@ class CheckpointTest(unittest.TestCase):
                 RunState.resume(path, contract(goal="other goal"))
 
 
+class BoundaryMutationTest(unittest.TestCase):
+    """Killing tests for mutation survivors (boundary/logic blind spots)."""
+
+    def test_exact_budget_stops(self):
+        s = RunState(contract(budget_tokens=1000))
+        self.assertEqual(s.record_step(1000), "stop:budget")
+
+    def test_critique_at_exactly_80_percent(self):
+        s = RunState(contract(budget_tokens=1000))
+        s.record_step(800)
+        self.assertIn("budget>=80% with evidence still missing", s.critique())
+
+    def test_critique_at_step_ceiling(self):
+        s = RunState(contract(max_steps=1))
+        s.record_step(1)
+        self.assertIn("step ceiling reached with evidence still missing",
+                      s.critique())
+
+    def test_undeclared_stop_rule_refused(self):
+        s = RunState(contract())
+        with self.assertRaises(RunContractError):
+            s.stop("made-up-reason")
+
+    def test_builtin_stop_reasons_allowed(self):
+        s = RunState(contract())
+        self.assertEqual(s.stop("budget"), "stop:budget")
+
+    def test_critique_quiet_when_evidence_complete(self):
+        s = RunState(contract(budget_tokens=1000, max_steps=1))
+        s.record_step(800, evidence=("tests-pass", "pr-merged"))
+        self.assertEqual(s.critique(), ())
+
+    def test_contract_is_frozen(self):
+        c = contract()
+        with self.assertRaises(Exception):
+            c.budget_tokens = 5
+
+
 if __name__ == "__main__":
     unittest.main()
