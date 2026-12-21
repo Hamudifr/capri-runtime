@@ -14,3 +14,10 @@ Hamudifr/Capri `docs/GENESIS.md`).
 subprocess with timeout, S02 seeded-defect audit gates recall>=5/FP=0,
 S07 requires evidence. `--self-test` (50 seeds perfect-pass/
 flawed-reject), `--generate SEED OUTDIR`, `--grade KEYS ANSWERS_DIR`.
+
+`conformance.py` — skill conformance levels L0-L4; L4 requires resolvable
+provenance (artifact hash + outcome ids), self-attested labels cap at L2.
+
+`sunset_review.py` — sunset/staleness review with gatekeeper exemptions
+(machine-local sunset-state.json, not committed; exemptions expire, e.g.
+review_by 2027-02-19). Claim TOCTOU `--acquire` still owed.
