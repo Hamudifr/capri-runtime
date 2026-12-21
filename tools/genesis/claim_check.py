@@ -48,9 +48,18 @@ def stem(w):
     if len(w) > 3 and w.endswith("e"):
         w = w[:-1]
     return w
-def tokens(t):
-    t=unicodedata.normalize("NFKD", unicodedata.normalize("NFC", t).casefold().replace("ß","ss").replace("ä","ae").replace("ö","oe").replace("ü","ue"))
-    t="".join(c for c in t if not unicodedata.combining(c) and unicodedata.category(c)!="Cf")
+# Cyrillic/Greek/Latin confusables -> Latin (evasion fix 2026-12-21, queue-cap5
+# security rank 1): mixed-script homoglyphs must fold to the ASCII fingerprint.
+# Denylist, not language support: unmapped scripts still evade (dedup, not a
+# security boundary).
+CONF = str.maketrans({
+    "а":"a","е":"e","о":"o","р":"p","с":"c","у":"y","х":"x","к":"k","м":"m",
+    "н":"h","т":"t","в":"b","ѕ":"s","і":"i","ј":"j","һ":"h","ԁ":"d",
+    "α":"a","β":"b","ε":"e","η":"n","ι":"i","κ":"k","μ":"u","ν":"v","ο":"o",
+    "ρ":"p","τ":"t","υ":"u","χ":"x","ω":"w","ϲ":"c","ɑ":"a","ɡ":"g","ı":"i"})
+def _tokens_one(t):
+    t=unicodedata.normalize("NFKD", unicodedata.normalize("NFC", t).casefold().translate(CONF).replace("ß","ss").replace("ä","ae").replace("ö","oe").replace("ü","ue"))
+    t="".join(c for c in t if not unicodedata.combining(c))
     words = re.findall(r"[^\W_]+", t, flags=re.UNICODE)
     out = set()
     paired = any(a == "pull" and b == "request" for a, b in zip(words, words[1:]))
@@ -66,6 +75,47 @@ def tokens(t):
             continue
         out.add(s)
     return out
+def tokens(t):
+    # Evasion handling: NFKC first (fullwidth/ligature, so fullwidth camel
+    # still splits). Cf format chars (ZWSP/ZWNJ/BOM/soft hyphen): a boundary
+    # with a short (<=3) fragment is intra-word noise, join it
+    # (gen<ZWSP>esis); both sides word-length is a separator
+    # (genesis<ZWSP>decay) -- either fixed reading misses the other, and
+    # unioning both dilutes the score with fragments. camelCase split before
+    # casefold destroys the boundary; compound kept via the unsplit variant
+    # (claimCheck -> claimcheck too, else claimcheck surfaces regress), then
+    # dropped when it merely concatenates split tokens already present
+    # (genesisdecay = genesis+decay would double-count one phrase).
+    t = unicodedata.normalize("NFKC", t)
+    if not any(unicodedata.category(c) == "Cf" for c in t) and not re.search(
+            r"[a-z0-9][A-Z]|[A-Z][A-Z][a-z]", t):
+        return _tokens_one(t)  # fast path: most surface lines
+    out, readings = set(), []
+    for chunk in t.split():
+        words, cur = [], ""
+        for c in chunk:
+            if unicodedata.category(c) == "Cf":
+                if cur:
+                    words.append(cur); cur = ""
+            else:
+                cur += c
+        if cur:
+            words.append(cur)
+        if len(words) <= 1:
+            reading = words[0] if words else ""
+        else:
+            reading = words[0]
+            for i, w in enumerate(words[1:], 1):
+                join = min(len(words[i - 1]), len(w)) <= 3
+                reading += ("" if join else " ") + w
+        readings.append(reading)
+        if len(words) > 1 and not _tokens_one(reading):
+            out |= _tokens_one("".join(words))  # claim<ZWSP>check: parts are stops
+    full = " ".join(readings)
+    out |= _tokens_one(full) | _tokens_one(re.sub(
+        r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", full))
+    return {w for w in out
+            if not any(w == a + b for a in out for b in out if a != w and b != w)}
 def _excerpt(line, matched):
     line = line.strip()
     if len(line) <= 160:
@@ -186,6 +236,17 @@ def self_test():
          [("r", "study copy analysis run log")], True),
         ("genesis decay dedup merged pull request",
          [("r", "genesis decay\nnotes\ndedup done\nPR merged")], True),  # 8-line spread
+        # evasion probes (queue-cap5 security rank 1): must hit like plain text
+        ("g\u0435n\u0435sis d\u0435c\u0430y d\u0435dup m\u0435rg\u0435d pull r\u0435qu\u0435st",
+         [("r", "genesis decay dedup merged pull request done")], True),  # Cyrillic homoglyph
+        ("g\u03b5n\u03b5sis d\u03b5c\u03b1y dedup merged pull request",
+         [("r", "genesis decay dedup merged pull request done")], True),  # Greek homoglyph
+        ("genesisDecay dedupMerged pullRequest",
+         [("r", "genesis decay dedup merged pull request done")], True),  # camelCase
+        ("genesis\u200bdecay dedup\u200bmerged pull\u200brequest",
+         [("r", "genesis decay dedup merged pull request done")], True),  # ZWSP between words
+        ("gen\u200besis dec\u200bay ded\u200bup mer\u200bged pull req\u200buest",
+         [("r", "genesis decay dedup merged pull request done")], True),  # ZWSP intra-word
     ]
     ok = True
     # scout08 #2 tiers: short/common fingerprints are inconclusive, not hits
