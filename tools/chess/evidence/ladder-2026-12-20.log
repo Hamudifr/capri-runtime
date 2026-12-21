@@ -1,0 +1,93 @@
+STAGE 1 fast ladder 30k nodes/move
+cap 2600 game 1/12: Capri white 1-0 (checkmate, 49 plies) score 1.0
+cap 2600 game 2/12: Capri black 0-1 (checkmate, 112 plies) score 2.0
+cap 2600 game 3/12: Capri white 1-0 (checkmate, 95 plies) score 3.0
+cap 2600 game 4/12: Capri black 0-1 (checkmate, 58 plies) score 4.0
+cap 2600 game 5/12: Capri white 1-0 (checkmate, 161 plies) score 5.0
+cap 2600 game 6/12: Capri black 0-1 (checkmate, 112 plies) score 6.0
+cap 2600 game 7/12: Capri white 1-0 (checkmate, 73 plies) score 7.0
+cap 2600 game 8/12: Capri black 0-1 (checkmate, 54 plies) score 8.0
+cap 2600 game 9/12: Capri white 1-0 (checkmate, 67 plies) score 9.0
+cap 2600 game 10/12: Capri black 0-1 (checkmate, 70 plies) score 10.0
+cap 2600 game 11/12: Capri white 1-0 (checkmate, 49 plies) score 11.0
+cap 2600 game 12/12: Capri black 0-1 (checkmate, 60 plies) score 12.0
+cap 3000 game 1/12: Capri white 1-0 (checkmate, 119 plies) score 1.0
+cap 3000 game 2/12: Capri black 0-1 (checkmate, 126 plies) score 2.0
+cap 3000 game 3/12: Capri white 1-0 (checkmate, 159 plies) score 3.0
+cap 3000 game 4/12: Capri black 0-1 (checkmate, 140 plies) score 4.0
+cap 3000 game 5/12: Capri white 1-0 (checkmate, 185 plies) score 5.0
+cap 3000 game 6/12: Capri black 0-1 (checkmate, 170 plies) score 6.0
+cap 3000 game 7/12: Capri white 1-0 (checkmate, 221 plies) score 7.0
+cap 3000 game 8/12: Capri black 0-1 (checkmate, 140 plies) score 8.0
+cap 3000 game 9/12: Capri white 1-0 (checkmate, 141 plies) score 9.0
+cap 3000 game 10/12: Capri black 0-1 (checkmate, 170 plies) score 10.0
+cap 3000 game 11/12: Capri white 1-0 (checkmate, 67 plies) score 11.0
+cap 3000 game 12/12: Capri black 0-1 (checkmate, 190 plies) score 12.0
+cap 3190 game 1/12: Capri white 1-0 (checkmate, 129 plies) score 1.0
+cap 3190 game 2/12: Capri black 0-1 (checkmate, 134 plies) score 2.0
+cap 3190 game 3/12: Capri white 1-0 (checkmate, 155 plies) score 3.0
+cap 3190 game 4/12: Capri black 1/2-1/2 (ply cap 240, 240 plies) score 3.5
+cap 3190 game 5/12: Capri white 1-0 (checkmate, 175 plies) score 4.5
+cap 3190 game 6/12: Capri black 0-1 (checkmate, 208 plies) score 5.5
+cap 3190 game 7/12: Capri white 1/2-1/2 (ply cap 240, 240 plies) score 6.0
+cap 3190 game 8/12: Capri black 1/2-1/2 (threefold, 176 plies) score 6.5
+cap 3190 game 9/12: Capri white 1/2-1/2 (ply cap 240, 240 plies) score 7.0
+cap 3190 game 10/12: Capri black 0-1 (checkmate, 200 plies) score 8.0
+cap 3190 game 11/12: Capri white 1-0 (checkmate, 147 plies) score 9.0
+cap 3190 game 12/12: Capri black 1/2-1/2 (insufficient material, 179 plies) score 9.5
+STAGE 2 max-strength confirm 1000ms/move vs cap 3190
+confirm cap 3190 game 1/16: Capri white 1-0 (checkmate, 113 plies) score 1.0
+confirm cap 3190 game 2/16: Capri black 0-1 (checkmate, 120 plies) score 2.0
+confirm cap 3190 game 3/16: Capri white 1-0 (checkmate, 77 plies) score 3.0
+confirm cap 3190 game 4/16: Capri black 0-1 (checkmate, 132 plies) score 4.0
+confirm cap 3190 game 5/16: Capri white 1-0 (checkmate, 139 plies) score 5.0
+confirm cap 3190 game 6/16: Capri black 0-1 (checkmate, 108 plies) score 6.0
+confirm cap 3190 game 7/16: Capri white 1-0 (checkmate, 99 plies) score 7.0
+confirm cap 3190 game 8/16: Capri black 0-1 (checkmate, 128 plies) score 8.0
+confirm cap 3190 game 9/16: Capri white 1-0 (checkmate, 109 plies) score 9.0
+confirm cap 3190 game 10/16: Capri black 0-1 (checkmate, 118 plies) score 10.0
+confirm cap 3190 game 11/16: Capri white 1-0 (checkmate, 117 plies) score 11.0
+confirm cap 3190 game 12/16: Capri black 0-1 (checkmate, 112 plies) score 12.0
+confirm cap 3190 game 13/16: Capri white 1-0 (checkmate, 147 plies) score 13.0
+confirm cap 3190 game 14/16: Capri black 0-1 (checkmate, 88 plies) score 14.0
+confirm cap 3190 game 15/16: Capri white 1-0 (checkmate, 133 plies) score 15.0
+confirm cap 3190 game 16/16: Capri black 0-1 (checkmate, 132 plies) score 16.0
+SUMMARY {
+  "fast": [
+    {
+      "cap_elo": 2600,
+      "games": 12,
+      "capri_score": 12.0,
+      "score_pct": 100.0,
+      "elo_estimate_smoothed": 3159
+    },
+    {
+      "cap_elo": 3000,
+      "games": 12,
+      "capri_score": 12.0,
+      "score_pct": 100.0,
+      "elo_estimate_smoothed": 3559
+    },
+    {
+      "cap_elo": 3190,
+      "games": 12,
+      "capri_score": 9.5,
+      "score_pct": 79.2,
+      "elo_estimate_smoothed": 3399
+    }
+  ],
+  "bracket_cap": 3190,
+  "confirm": {
+    "cap_elo": 3190,
+    "games": 16,
+    "capri_score": 16.0,
+    "score_pct": 100.0,
+    "elo_estimate_smoothed": 3797,
+    "full_engine_latency_s": {
+      "median": 1.0003,
+      "p95": 1.0024,
+      "moves": 930
+    }
+  },
+  "honesty": "UCI_Elo caps are Stockfish's internal calibration, not human Elo; estimates are pool-relative and setting-dependent (nodes/time per move)."
+}
