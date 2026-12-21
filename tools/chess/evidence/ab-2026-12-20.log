@@ -1,0 +1,86 @@
+bench baseline: [{'bestmove': 'e2e4', 'depth': 19, 'nodes': 392464, 'nps': 783361}, {'bestmove': 'f3g5', 'depth': 18, 'nodes': 431608, 'nps': 861493}, {'bestmove': 'd1d2', 'depth': 17, 'nodes': 432528, 'nps': 808463}, {'bestmove': 'g2f3', 'depth': 41, 'nodes': 1282585, 'nps': 2565170}]
+bench candidate: [{'bestmove': 'e2e4', 'depth': 19, 'nodes': 441883, 'nps': 871564}, {'bestmove': 'd2d3', 'depth': 17, 'nodes': 410199, 'nps': 737767}, {'bestmove': 'd1d2', 'depth': 15, 'nodes': 408015, 'nps': 816030}, {'bestmove': 'g2f3', 'depth': 36, 'nodes': 1244416, 'nps': 2488832}]
+ab game 1/20: candidate white 1-0 (checkmate) score 1.0
+ab game 2/20: candidate black 1/2-1/2 (threefold) score 1.5
+ab game 3/20: candidate white 1/2-1/2 (insufficient material) score 2.0
+ab game 4/20: candidate black 1/2-1/2 (threefold) score 2.5
+ab game 5/20: candidate white 1/2-1/2 (threefold) score 3.0
+ab game 6/20: candidate black 1/2-1/2 (fifty-move) score 3.5
+ab game 7/20: candidate white 1/2-1/2 (threefold) score 4.0
+ab game 8/20: candidate black 1/2-1/2 (threefold) score 4.5
+ab game 9/20: candidate white 1/2-1/2 (threefold) score 5.0
+ab game 10/20: candidate black 1/2-1/2 (insufficient material) score 5.5
+ab game 11/20: candidate white 1/2-1/2 (insufficient material) score 6.0
+ab game 12/20: candidate black 1/2-1/2 (insufficient material) score 6.5
+ab game 13/20: candidate white 1/2-1/2 (threefold) score 7.0
+ab game 14/20: candidate black 1/2-1/2 (threefold) score 7.5
+ab game 15/20: candidate white 1/2-1/2 (threefold) score 8.0
+ab game 16/20: candidate black 1/2-1/2 (threefold) score 8.5
+ab game 17/20: candidate white 1/2-1/2 (threefold) score 9.0
+ab game 18/20: candidate black 1-0 (checkmate) score 9.0
+ab game 19/20: candidate white 1/2-1/2 (threefold) score 9.5
+ab game 20/20: candidate black 1/2-1/2 (threefold) score 10.0
+SUMMARY {
+  "candidate": "Threads4 Hash1024",
+  "baseline": "Threads2 Hash192",
+  "movetime_ms": 200,
+  "bench_500ms": {
+    "baseline": [
+      {
+        "bestmove": "e2e4",
+        "depth": 19,
+        "nodes": 392464,
+        "nps": 783361
+      },
+      {
+        "bestmove": "f3g5",
+        "depth": 18,
+        "nodes": 431608,
+        "nps": 861493
+      },
+      {
+        "bestmove": "d1d2",
+        "depth": 17,
+        "nodes": 432528,
+        "nps": 808463
+      },
+      {
+        "bestmove": "g2f3",
+        "depth": 41,
+        "nodes": 1282585,
+        "nps": 2565170
+      }
+    ],
+    "candidate": [
+      {
+        "bestmove": "e2e4",
+        "depth": 19,
+        "nodes": 441883,
+        "nps": 871564
+      },
+      {
+        "bestmove": "d2d3",
+        "depth": 17,
+        "nodes": 410199,
+        "nps": 737767
+      },
+      {
+        "bestmove": "d1d2",
+        "depth": 15,
+        "nodes": 408015,
+        "nps": 816030
+      },
+      {
+        "bestmove": "g2f3",
+        "depth": 36,
+        "nodes": 1244416,
+        "nps": 2488832
+      }
+    ]
+  },
+  "games": 20,
+  "candidate_score": 10.0,
+  "score_pct": 50.0,
+  "elo_diff_estimate_smoothed": 0,
+  "honesty": "20 games cannot detect a small Elo difference; bench NPS/depth is the primary signal, match is a regression check."
+}

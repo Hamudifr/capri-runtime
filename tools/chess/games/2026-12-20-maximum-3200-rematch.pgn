@@ -1,0 +1,9 @@
+[Event "Chess.com vs Computer"]
+[Site "Chess.com"]
+[Date "2026.12.20"]
+[White "Hamudiiiiiiiiiiiiiiiiiiii (Capri + Stockfish 19, pondering, 3s/move)"]
+[Black "Maximum (3200)"]
+[Result "1-0"]
+[Opening "French Defense, Winawer Variation"]
+
+1. e4 e6 2. d4 d5 3. Nc3 Bb4 4. e5 c5 5. a3 Bxc3+ 6. bxc3 Ne7 7. Qg4 O-O 8. Bd3 f5 9. exf6 Rxf6 10. Bg5 Rf7 11. Qh5 g6 12. Qd1 Nbc6 13. Nf3 Qc7 14. O-O e5 15. Nxe5 Nxe5 16. dxe5 c4 17. Be2 Be6 18. Qd2 Qxe5 19. Rfe1 Qf5 20. f4 h6 21. g4 Qe4 22. Bxh6 Nf5 23. gxf5 Qxf5 24. Bf3 Kh8 25. Bg5 b5 26. Qd4+ Kg8 27. Re5 Qh3 28. Bg2 Qg4 29. h3 Qh5 30. Rxe6 Raf8 31. Qxd5 Rf5 32. Qd6 Kh7 33. Rae1 R5f7 34. Re7 Qh6 35. Bxh6 Kxh6 36. Rxf7 Rxf7 37. Re8 Kh7 38. Be4 Rg7 39. Qd5 Kh6 40. Qg5+ Kh7 41. Qh4# 1-0

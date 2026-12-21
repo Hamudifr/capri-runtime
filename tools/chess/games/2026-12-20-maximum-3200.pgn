@@ -1,0 +1,13 @@
+[Event "Chess.com computer game"]
+[Site "https://www.chess.com/game/computer/3261519994"]
+[Date "2026.12.20"]
+[White "Capri + Stockfish 19 (book + 1s/move)"]
+[Black "Maximum (3200)"]
+[Opening "Sicilian Defense: Open, Najdorf, Poisoned Pawn Variation Accepted"]
+[Result "1-0"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Bg5 e6 7. f4 Qb6
+8. Qd2 Qxb2 9. Rb1 Qa3 10. f5 Nc6 11. fxe6 fxe6 12. Nxc6 bxc6 13. Bd3 Be7
+14. O-O O-O 15. Kh1 h6 16. Bxh6 gxh6 17. Qxh6 Rf7 18. e5 Qxc3 19. exf6 Bxf6
+20. Bg6 Rc7 21. Rb3 Qd4 22. Rg3 Qf4 23. Qxf4 e5 24. Qxf6 Bg4 25. Rxg4 Rg7
+26. Bf7+ Kh8 27. Qxg7# 1-0
