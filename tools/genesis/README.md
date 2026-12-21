@@ -20,4 +20,9 @@ provenance (artifact hash + outcome ids), self-attested labels cap at L2.
 
 `sunset_review.py` — sunset/staleness review with gatekeeper exemptions
 (machine-local sunset-state.json, not committed; exemptions expire, e.g.
-review_by 2027-02-19). Claim TOCTOU `--acquire` still owed.
+review_by 2027-02-19).
+
+Claim TOCTOU closed: `claim_check.py --acquire` flock + re-check inside
+lock + atomic link(2) reservation (fail-closed), `--release` frees it;
+plain check without `--acquire` remains advisory. Stale claims never
+auto-expire; flock is local/advisory.
