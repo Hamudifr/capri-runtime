@@ -305,3 +305,5 @@ History before split stays in Capri git history; tag `pre-runtime-split` marks t
 - `932836a2219bcb818cb3e75ea50e4239960438aee92e3ea1ef379148af9048f8` tests/test_worker_registry.py
 - `118a41d454ccd6d8c76e183dce001205ccc060a4b39fdb0f986b5cee8df16248` tests/test_worker_transport.py
 - `c3d6608db0f7beea5c6aa377e055f30effa48ec8a0abb1f2e6d961ba6c395b78` skills/capri-evolution/references/claims.jsonl -> tools/skill-data/capri-evolution/claims.jsonl
+
+Cleanup 2026-12-21: duplicate docs/*.md, docs/db mirror, skills/SPEC.md removed; canonical copies in Hamudifr/Capri. Hashes above are historical provenance, not current files.

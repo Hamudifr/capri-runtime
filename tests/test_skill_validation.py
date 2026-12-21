@@ -32,8 +32,8 @@ class SkillValidationTests(unittest.TestCase):
             self.skipTest("knowledge root not provided; proof runs in Capri knowledge.yml")
         report = validate_skill_tree(Path(knowledge))
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["summary"]["skills"], 107)
-        self.assertEqual(report["summary"]["valid"], 107)
+        self.assertEqual(report["summary"]["skills"], 109)
+        self.assertEqual(report["summary"]["valid"], 109)
         self.assertTrue(any(item["name"] == "visual-production" for item in report["skills"]))
 
     def test_ignores_skill_collection_directories_without_a_direct_manifest(self):
@@ -287,7 +287,10 @@ class SkillValidationTests(unittest.TestCase):
             self.assertEqual(report["summary"]["errors"], 1)
 
     def test_authoring_document_exists(self):
-        self.assertTrue((ROOT / "skills" / "SPEC.md").is_file())
+        knowledge = os.environ.get("CAPRI_KNOWLEDGE_ROOT")
+        if not knowledge:
+            self.skipTest("knowledge root not provided; proof runs in Capri knowledge.yml")
+        self.assertTrue((Path(knowledge) / "skills" / "SPEC.md").is_file())
 
     def test_cli_emits_machine_readable_validation_report(self):
         with tempfile.TemporaryDirectory() as directory:
