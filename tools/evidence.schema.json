@@ -1,0 +1,356 @@
+{
+  "$defs": {
+    "verdict": {
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "maxLength": 80,
+          "pattern": "^(hamudi|capri-self|external:\\S.*)$",
+          "type": "string"
+        },
+        "date": {
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "approve",
+            "approved",
+            "fail",
+            "failed",
+            "pass",
+            "passed",
+            "promote",
+            "refine",
+            "reject",
+            "rejected"
+          ]
+        },
+        "skill_md_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "date",
+        "result"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "capri-skill-evidence-v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "absent_fields": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "derived": {
+      "properties": {
+        "repeat_mistakes": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "success_rate": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unresolved_causes": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "verdict_backed": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "eval_fixture": {
+      "minLength": 1,
+      "not": {
+        "pattern": "(^/|(^|/)\\.\\.(/|$))"
+      },
+      "type": "string"
+    },
+    "evals": {
+      "properties": {
+        "cases": {
+          "items": {
+            "properties": {
+              "expect": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "prompt",
+              "expect"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "skill": {
+          "type": "string"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "fitness": {
+      "properties": {
+        "evidence_strings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "failure_causes": {
+          "type": "object"
+        },
+        "failures": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_seen": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "last_used": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "legacy_evidence_missing": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "positive_verdicts": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "successes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "uses": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "verdicts": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "generated_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "generated_by": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "live_skill": {
+      "type": "boolean"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "outcomes": {
+      "items": {
+        "properties": {
+          "ask": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "dedup_key": {
+            "type": "string"
+          },
+          "evidence_ref": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "failure",
+              "partial",
+              "pending",
+              "success"
+            ]
+          },
+          "skill": {
+            "type": "string"
+          },
+          "tokens": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "verdict": {
+            "enum": [
+              "negative",
+              "none",
+              "positive"
+            ]
+          },
+          "verdict_quote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "date",
+          "ask",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "provenance": {
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": "object"
+    },
+    "quantum_feedback": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "real_uses": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "fail",
+              "failed",
+              "failure",
+              "pass",
+              "passed",
+              "succeeded",
+              "success"
+            ]
+          },
+          "task": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "task",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "schema_version": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "skill": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "sunset": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "verdict": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/verdict"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/verdict"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      ]
+    }
+  },
+  "title": "Capri skill promotion evidence record",
+  "type": "object"
+}

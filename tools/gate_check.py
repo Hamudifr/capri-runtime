@@ -8,8 +8,8 @@ structured, schema-valid evidence record, and the eval fixture must be an
 actual file inside the skill dir.
 
 Usage:
-    gate_check.py SKILL_DIR [--evidence FILE] [--json] [--warn-only]
-    gate_check.py --all SKILLS_ROOT [--json] [--warn-only] [--verbose]
+    gate_check.py SKILL_DIR [--evidence FILE] [--json] [--enforce]
+    gate_check.py --all SKILLS_ROOT [--json] [--enforce] [--verbose]
                   [--include-template]
     gate_check.py --validate-evidence FILE [--skill NAME]
     gate_check.py --print-schema
@@ -28,8 +28,9 @@ neither half is dropped or translated into the other:
                                                  // succeeded|fail|failed|failure
       "verdict":   {"by": "hamudi", "date": "2026-12-22",
                     "result": "pass",            // or a list of such objects;
-                    "skill_md_sha256": "<hex>"}, // pass|passed|promote|approved|
-                                                 // approve|fail|reject|refine
+                    "skill_md_sha256": "<hex>"}, // good|pass|passed|promote|
+                                                 // approved|approve|bad|fail|
+                                                 // reject|refine
       "eval_fixture": "references/EVAL-SET.md"   // optional, relative, in-dir
       // provenance half (lane05, preserved verbatim, type-checked):
       "absent_fields": ["evals", ...], "derived": {...}, "evals": null|{...},
@@ -76,7 +77,13 @@ What counts, honestly:
       derived.verdict_backed, outcomes[].verdict="positive", evidence
       strings) carry no by/date at source and NEVER satisfy this gate --
       inventing by/date to convert them is exactly what this gate exists
-      to prevent.
+      to prevent. Hamudi's plain chat words on a real task are a valid
+      verdict (lane04 2026-12-22): good = positive, bad = negative,
+      refine = needs change (holds the promotion label until a newer
+      good). Capri records it herself via fitness_log.py --verdict
+      good|bad|refine --verdict-by hamudi --task "..." (hash computed
+      there); Hamudi never fills a form, and no hamudi verdict is ever
+      invented without his actual word.
 
 Gates (all must pass to PROMOTE; any fail -> HOLD with reasons):
     1. skill_md        SKILL.md exists and is non-trivial (>=200 chars)
@@ -87,9 +94,12 @@ Gates (all must pass to PROMOTE; any fail -> HOLD with reasons):
                        positive, date-valid, hash-bound to current SKILL.md
 
 Hardening vs the lane09 prototype:
-    - --all sweeps a skills root; --warn-only reports but always exits 0
-      (adoption mode: measure first, enforce later). Without --warn-only,
-      --all exits 1 if any skill holds.
+    - Promotion is INFORMATIONAL, warn-only by default (lane04
+      2026-12-22): PROMOTE/HOLD is a label about evidence, never a block
+      on doing work. Default runs always exit 0 and just report.
+      --enforce is the explicit opt-in that exits 1 on any hold (for a
+      deliberate CI-style check); --warn-only is still accepted as the
+      explicit spelling of the default.
     - Malformed skills never crash the run: bad JSON, wrong types, binary
       or unreadable files, SKILL.md-as-directory, symlink escapes and
       path traversal in eval_fixture all become HOLD reasons. In --all,
@@ -97,10 +107,12 @@ Hardening vs the lane09 prototype:
     - Deterministic output: skills and fixture candidates sorted, JSON
       keys sorted, no timestamps, no absolute paths, capped file reads.
       One today-dependent check by policy: a future verdict date is a
-      schema/policy error (lane19). --warn-only still always exits 0.
+      schema/policy error (lane19). Warn-only (the default) still
+      always exits 0.
 
-Exit codes: 0 = promote (or any result under --warn-only),
-            1 = hold, 2 = usage / IO error (missing dir/root, no skills).
+Exit codes: 0 = reported (promote, or hold under warn-only default),
+            1 = hold under --enforce only,
+            2 = usage / IO error (missing dir/root, no skills).
 """
 import argparse
 import datetime
@@ -122,8 +134,8 @@ CASE_LINE = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+\S", re.M)
 DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 OK_OUTCOMES = {"success", "pass", "passed", "succeeded"}
 ALL_OUTCOMES = OK_OUTCOMES | {"fail", "failed", "failure"}
-OK_VERDICTS = {"pass", "passed", "promote", "approved", "approve"}
-ALL_VERDICTS = OK_VERDICTS | {"fail", "failed", "reject", "rejected", "refine"}
+OK_VERDICTS = {"pass", "passed", "promote", "approved", "approve", "good"}
+ALL_VERDICTS = OK_VERDICTS | {"fail", "failed", "reject", "rejected", "refine", "bad"}
 GATE_ORDER = ["skill_md", "trigger", "eval_fixture", "real_use", "verdict"]
 EVIDENCE_KEYS = {"schema_version", "skill", "real_uses", "verdict", "eval_fixture",
                  # provenance half (schema v2; lane05 records)
@@ -768,8 +780,9 @@ def check_verdict(evidence, source, schema_errors, current_sha256=None):
         if latest.get("result") not in OK_VERDICTS:
             return False, (f"latest deciding verdict is "
                            f"{latest.get('result')!r} by {latest.get('by')} on "
-                           f"{latest.get('date')} (blocks promotion until a "
-                           f"newer hamudi/external positive){warn}")
+                           f"{latest.get('date')} (holds the promotion "
+                           f"label only, never blocks work, until a newer "
+                           f"hamudi/external good){warn}")
         bound = latest.get("skill_md_sha256")
         if not bound:
             return False, (f"deciding verdict {latest['result']} by "
@@ -932,7 +945,7 @@ def _write_good_skill(path, bom_crlf=False):
 
 def self_test():
     """Bad holds, good promotes, malformed never crashes, sweep is
-    deterministic and warn-only exits 0 while enforcing exits 1."""
+    deterministic; warn-only is the default (exit 0), --enforce exits 1."""
     failures = []
 
     def expect(cond, label):
@@ -1038,10 +1051,18 @@ def self_test():
 
         expect(main(["--all", str(root), "--warn-only"]) == 0,
                "warn-only sweep must exit 0")
-        expect(main(["--all", str(root)]) == 1,
-               "enforcing sweep with holds must exit 1")
+        # lane04: warn-only is the DEFAULT -- a hold never blocks work;
+        # only explicit --enforce exits 1.
+        expect(main(["--all", str(root)]) == 0,
+               "default sweep with holds must exit 0 (informational)")
+        expect(main(["--all", str(root), "--enforce"]) == 1,
+               "--enforce sweep with holds must exit 1")
+        expect(main([str(bad)]) == 0,
+               "default single hold must exit 0 (never blocks work)")
         expect(main([str(bad), "--warn-only"]) == 0,
                "warn-only single hold must exit 0")
+        expect(main([str(bad), "--enforce"]) == 1,
+               "--enforce single hold must exit 1")
         expect(main([str(good)]) == 0, "promote must exit 0")
         expect(main([str(root / "does-not-exist")]) == 2,
                "missing dir must exit 2")
@@ -1211,6 +1232,34 @@ def self_test():
         expect(r["decision"] == "promote"
                and "warn: capri-self negative" in r["gates"][4]["reason"],
                "capri-self negative blocked hamudi positive")
+        # lane04: Hamudi's chat words are valid verdict results.
+        r = policy_skill("v2-hamudi-good",
+                         {"by": "hamudi", "date": "2026-12-22",
+                          "result": "good"})
+        expect(r["decision"] == "promote" and r["schema_errors"] == [],
+               "hamudi chat 'good' did not promote")
+        for word in ("bad", "refine"):
+            d = v2_skill(f"v2-hamudi-{word}",
+                         provenance_record(f"v2-hamudi-{word}",
+                                           schema_version=2,
+                                           verdict={"by": "hamudi",
+                                                    "date": "2026-12-22",
+                                                    "result": word}))
+            r = check_safe(d)
+            expect(r["decision"] == "hold" and r["schema_errors"] == [],
+                   f"hamudi chat '{word}' should hold label, schema-valid")
+            # ...but the hold is informational: default run exits 0.
+            expect(main([str(d)]) == 0,
+                   f"default run on hamudi '{word}' hold blocked work")
+            expect(main([str(d), "--enforce"]) == 1,
+                   f"--enforce on hamudi '{word}' hold must exit 1")
+        r = policy_skill("v2-refine-then-good",
+                         [{"by": "hamudi", "date": "2026-12-22",
+                           "result": "refine"},
+                          {"by": "hamudi", "date": "2026-12-22",
+                           "result": "good"}])
+        expect(r["decision"] == "promote",
+               "newer hamudi 'good' did not supersede 'refine'")
 
         # Malformed provenance variants rejected, never crash.
         bad_variants = {
@@ -1246,7 +1295,9 @@ def self_test():
           f"verdicts hold, genuine v2 promotes, 9 malformed provenance "
           f"variants rejected; lane19: capri-self/bad-by/future/"
           f"before-evidence/unbound/stale hold, external + neg-then-pos "
-          f"promote, capri-self negative warns only")
+          f"promote, capri-self negative warns only; lane04: hamudi "
+          f"good promotes, bad/refine hold label only, default exit 0, "
+          f"--enforce exit 1")
     return 0
 
 
@@ -1268,10 +1319,17 @@ def main(argv=None):
     ap.add_argument("--verbose", action="store_true",
                     help="with --all, show every gate per skill")
     ap.add_argument("--warn-only", action="store_true",
-                    help="report holds but exit 0 (adoption/measurement mode)")
+                    help="report holds, exit 0 (this is the default; "
+                         "promotion is informational, never blocks work)")
+    ap.add_argument("--enforce", action="store_true",
+                    help="opt-in: exit 1 on any hold (deliberate CI-style "
+                         "check only; never the default work path)")
     ap.add_argument("--json", action="store_true", help="emit JSON instead of text")
     ap.add_argument("--self-test", action="store_true", help="run self-test")
     args = ap.parse_args(argv)
+    if args.warn_only and args.enforce:
+        ap.error("--warn-only and --enforce conflict: pick one")
+    warn_only = not args.enforce  # lane04: informational by default
 
     if args.self_test:
         return self_test()
@@ -1309,10 +1367,10 @@ def main(argv=None):
         if summary["total"] == 0:
             print(f"error: no skill dirs found under {args.all}", file=sys.stderr)
             return 2
-        summary["warn_only"] = args.warn_only
+        summary["warn_only"] = warn_only
         print(dump_json(summary) if args.json
-              else render_sweep(summary, args.warn_only, args.verbose))
-        return 0 if (args.warn_only or summary["hold"] == 0) else 1
+              else render_sweep(summary, warn_only, args.verbose))
+        return 0 if (warn_only or summary["hold"] == 0) else 1
     if not args.skill_dir:
         ap.error("skill_dir required (or --all ROOT / --self-test)")
     try:
@@ -1320,9 +1378,9 @@ def main(argv=None):
     except FileNotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    result["warn_only"] = args.warn_only
+    result["warn_only"] = warn_only
     print(dump_json(result) if args.json else render(result))
-    return 0 if (args.warn_only or result["decision"] == "promote") else 1
+    return 0 if (warn_only or result["decision"] == "promote") else 1
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ not something this tool does silently.
 Does not edit anything. Token estimate is chars/4 only -- a rough
 yardstick for comparing sizes, not a real tokenizer count.
 """
-import argparse, re, sys
+import argparse, os, re, sys
 from pathlib import Path
 
 HOME = Path(__file__).resolve().parents[2]  # anchored, never $HOME
@@ -37,10 +37,14 @@ def measure(text: str) -> dict:
     }
 
 
-def skill_description(skill_md: Path) -> str:
-    """First description-ish line: frontmatter description:, else first heading/line."""
+def skill_description(skill_md) -> str:
+    """First description-ish line: frontmatter description:, else first heading/line.
+
+    Reads only the first 4000 chars (was: read_text() of the whole file,
+    then slice -- ~1MB read across 114 skills to use ~15% of it)."""
     try:
-        head = skill_md.read_text(encoding="utf-8", errors="replace")[:4000]
+        with open(skill_md, encoding="utf-8", errors="replace") as fh:
+            head = fh.read(4000)
     except OSError:
         return ""
     m = re.search(r"^description:\s*(.+)$", head, re.MULTILINE)
@@ -59,9 +63,19 @@ def skill_listing() -> tuple[str, int]:
     for base in SKILL_DIRS:
         if not base.is_dir():
             continue
-        for skill_md in sorted(base.glob("*/SKILL.md")):
-            name = skill_md.parent.name
-            rows.append(f"- {name}: {skill_description(skill_md)}\n  `{skill_md}`")
+        # scandir+lexists, not Path.glob: glob's per-entry Path machinery
+        # was ~1/4 of listing time. sorted(names) preserves sorted(glob)
+        # order: Path ordering compares components, so the skill-dir name
+        # is the deciding component. lexists keeps broken-symlink and
+        # directory SKILL.md rows, whose description read then fails to "".
+        try:
+            names = [e.name for e in os.scandir(base)]
+        except OSError:
+            continue
+        for name in sorted(names):
+            skill_md = f"{base}/{name}/SKILL.md"
+            if os.path.lexists(skill_md):
+                rows.append(f"- {name}: {skill_description(skill_md)}\n  `{skill_md}`")
     return "\n".join(rows), len(rows)
 
 

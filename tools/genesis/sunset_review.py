@@ -20,32 +20,63 @@ and it lapses at review_by (unparseable review_by = already lapsed, fail
 closed) so exemption must be re-justified, never permanent immunity.
 Exemption is not merge immunity: a deliberate, gated merge may still
 consolidate an exempt skill into its owner.
+
+Stamp validation (fail closed): every stamp this tool trusts — first_seen
+(state or fitness), last_used, SKILL.md mtime, exemption review_by — must
+be a finite, non-bool number/ISO date, > 0, and not in the future beyond
+1d clock-skew tolerance; review_by may be at most 90d out. A future /
+NaN / Inf / forged stamp is INVALID, never "known young" / "recently
+used" / "exempt": it is ignored in favour of the next honest clock
+(fitness first_seen, then mtime lower bound), flagged in the proposal
+text, and --stamp repairs it in place. Valid stamps are never overwritten,
+so repair cannot reset an honest clock. Without this, one stamp dated
+year 9999 evaded sunset forever.
 Usage: sunset_review.py [--self-test] [--stamp] [--stale-days N]
        [--fitness PATH] [--skills-dir PATH] [--state PATH] [--now EPOCH]"""
-import json, pathlib, sys, time
+import json, math, pathlib, sys, time
 WS = pathlib.Path.home() / "workspace"
 DAY = 86400
+SKEW = DAY            # future tolerance: clock skew / naive-ISO timezone shift
+MAX_EXEMPT_DAYS = 90  # review_by further out = forged/permanent, treated lapsed
 
 def _ts(v):
-    """Epoch float from epoch number or ISO date/datetime string, else None."""
-    if isinstance(v, (int, float)): return float(v)
+    """Finite epoch float from epoch number or ISO date/datetime, else None.
+    Bool is not a stamp (True == epoch 1); NaN/Inf (which Python's json
+    happily loads) are not stamps either — both used to evade forever."""
+    if isinstance(v, bool): return None
+    if isinstance(v, (int, float)):
+        f = float(v)
+        return f if math.isfinite(f) else None
     if isinstance(v, str):
         try:
             import datetime
-            return datetime.datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
-        except ValueError: return None
+            f = datetime.datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
+        except (ValueError, OverflowError, OSError): return None
+        return f if math.isfinite(f) else None
     return None
+
+def _past_ts(v, now):
+    """Valid past stamp, else None: finite, > 0, not future beyond SKEW.
+    None means absent OR invalid/forged — callers that must distinguish
+    check `v is not None` themselves. Never returns a future clock, so an
+    invalid stamp can only lose its evasion, never gain one."""
+    t = _ts(v)
+    return t if t is not None and 0 < t <= now + SKEW else None
 
 def _exemption(exempt, skill, now):
     """(active, reason, review_by_ts) for a gatekeeper exemption entry.
     Entry is {"reason":..., "review_by":...} or a bare reason string
     (no expiry stated -> treated as lapsed: immunity must carry a date)."""
-    e = (exempt or {}).get(skill)
+    e = exempt.get(skill) if isinstance(exempt, dict) else None
     if e is None: return None
     if isinstance(e, str): e = {"reason": e}
     if not isinstance(e, dict): return (False, "malformed exemption entry", None)
     reason = str(e.get("reason") or "gatekeeper (no reason recorded)")
     review_by = _ts(e.get("review_by"))
+    if review_by is not None and review_by > now + MAX_EXEMPT_DAYS * DAY:
+        # A review_by years out is permanent immunity wearing a date.
+        return (False, f"{reason} (review_by >{MAX_EXEMPT_DAYS}d out: "
+                       f"treated lapsed, re-justify with a nearer date)", review_by)
     return (review_by is not None and now <= review_by, reason, review_by)
 
 def candidates(fitness, skills, mtimes, now, stale_days=30, first_seen=None,
@@ -55,11 +86,14 @@ def candidates(fitness, skills, mtimes, now, stale_days=30, first_seen=None,
     exempt: gatekeeper exemptions (see module docstring); they suppress
     only the zero-use age-archive proposal below, never the used-skill
     verdict-negative / stale-used reviews above it."""
-    first_seen = first_seen or {}
+    first_seen = first_seen if isinstance(first_seen, dict) else {}
+    fitness = fitness if isinstance(fitness, dict) else {}
+    mtimes = mtimes if isinstance(mtimes, dict) else {}
     out = []
     for s in skills:
         if s.startswith("_"): continue  # _template etc. are not skills
         e = fitness.get(s)
+        if not isinstance(e, dict): e = None  # forged entry: unrecorded, not a crash
         uses = e.get("uses", 0) if e else 0
         if uses > 0:
             verdicts, pos = e.get("verdicts", 0), e.get("positive_verdicts", 0)
@@ -70,8 +104,14 @@ def candidates(fitness, skills, mtimes, now, stale_days=30, first_seen=None,
                     f"verdict-negative: {pos}/{verdicts} positive, {succ} success/"
                     f"{fail} failure in {uses} uses -> propose repair-or-archive review"))
                 continue
-            last = _ts(e.get("last_used"))
-            if last is not None and (now - last) / DAY > stale_used_days:
+            last_raw = e.get("last_used")
+            last = _past_ts(last_raw, now)
+            if last_raw is not None and last is None:
+                # Present but future/NaN/forged: cannot prove recent use.
+                out.append((s, "propose-review",
+                    "invalid/future last_used stamp (ignored, not recent use) "
+                    "-> propose archive/unroute review"))
+            elif last is not None and (now - last) / DAY > stale_used_days:
                 out.append((s, "propose-review",
                     f"stale-used: last use {(now-last)/DAY:.0f}d ago "
                     f"(>{stale_used_days}d) -> propose archive/unroute review"))
@@ -91,33 +131,54 @@ def candidates(fitness, skills, mtimes, now, stale_days=30, first_seen=None,
                     f"verdict/stale review still applies)"))
                 continue
             lapsed = f"; gatekeeper exemption lapsed ({reason}) — re-justify or archive"
-        seen = _ts(first_seen.get(s)) or _ts((e or {}).get("first_seen"))
+        # Invalid/future stamps fall through to the next honest clock,
+        # flagged — they never read as "known young".
+        seen, bad_stamp = None, ""
+        for raw in (first_seen.get(s), (e or {}).get("first_seen")):
+            if raw is None: continue
+            seen = _past_ts(raw, now)
+            if seen is not None: break
+            bad_stamp = "; invalid/future first_seen stamp ignored (--stamp repairs it)"
         if seen is not None:
-            age = (now - seen) / DAY
+            age = max(0.0, (now - seen) / DAY)
             if age > stale_days:
                 out.append((s, "propose-archive",
                     f"{label} + first seen {age:.0f}d ago (>{stale_days}d, "
-                    f"touch-proof clock) -> propose archive/unroute, keep evidence{lapsed}"))
+                    f"touch-proof clock) -> propose archive/unroute, keep evidence{lapsed}{bad_stamp}"))
             else:
-                out.append((s, "watch", f"{label} (known young, first seen {age:.0f}d ago) -> watch"))
+                out.append((s, "watch", f"{label} (known young, first seen {age:.0f}d ago) -> watch{bad_stamp}"))
             continue
-        touch_age = (now - mtimes.get(s, now)) / DAY  # lower bound on true age only
+        mt_raw = mtimes.get(s, now)
+        mt = _past_ts(mt_raw, now)
+        if mt is None:  # future/NaN/forged mtime: tamper/clock break, not youth
+            out.append((s, "propose-review",
+                f"{label} + invalid/future SKILL.md mtime (ignored, not young) "
+                f"-> propose review; --stamp starts an honest clock{lapsed}{bad_stamp}"))
+            continue
+        touch_age = max(0.0, (now - mt) / DAY)  # lower bound on true age only
         if touch_age > stale_days:
             out.append((s, "propose-archive",
                 f"{label} + untouched {touch_age:.0f}d (age at least this) "
-                f"-> propose archive/unroute, keep evidence{lapsed}"))
+                f"-> propose archive/unroute, keep evidence{lapsed}{bad_stamp}"))
         else:
             out.append((s, "watch",
                 f"{label}, age unknown (touched {touch_age:.1f}d ago; mtime is "
-                f"last-touch, not creation) -> watch; --stamp starts the clock"))
+                f"last-touch, not creation) -> watch; --stamp starts the clock{bad_stamp}"))
     return out
 
 def stamp_state(state, skills, fitness, now):
-    """Record first_seen=now for zero-use skills lacking one. Never overwrites."""
+    """Record first_seen=now for zero-use skills lacking a VALID stamp.
+    A valid stamp is never overwritten (repair cannot reset an honest
+    clock); an invalid/future/forged one is replaced, or it would block
+    stamping — and evade sunset — forever."""
+    if _ts(now) is None or now <= 0: raise ValueError(f"invalid stamp time: {now!r}")
+    fitness = fitness if isinstance(fitness, dict) else {}
     added = []
     for s in skills:
-        if s.startswith("_") or s in state: continue
-        if (fitness.get(s) or {}).get("uses", 0) == 0:
+        if s.startswith("_"): continue
+        if s in state and _past_ts(state[s], now) is not None: continue
+        e = fitness.get(s)
+        if (e if isinstance(e, dict) else {}).get("uses", 0) == 0:
             state[s] = now; added.append(s)
     return added
 
@@ -132,11 +193,13 @@ def main():
     skills_dir = pathlib.Path(_arg(a, "--skills-dir", WS / "custom-skills"))
     state_p = pathlib.Path(_arg(a, "--state", WS / "tools/skill-data/capri-evolution/sunset-state.json"))
     now = float(_arg(a, "--now", time.time()))
+    if not math.isfinite(now) or now <= 0: raise SystemExit("--now must be a finite epoch > 0")
     stale = int(_arg(a, "--stale-days", 30))
     fit = json.loads(fit_p.read_text())
     skills = sorted(p.name for p in skills_dir.iterdir() if p.is_dir() and (p / "SKILL.md").exists())
     mtimes = {s: (skills_dir / s / "SKILL.md").stat().st_mtime for s in skills}
     state = json.loads(state_p.read_text()) if state_p.exists() else {}
+    if not isinstance(state, dict): state = {}  # forged state: no stamps, no exemptions
     if "--stamp" in a:  # explicit write, own state file only; never fitness/skills
         added = stamp_state(state, skills, fit, now)
         state_p.write_text(json.dumps(state, indent=1, sort_keys=True))
@@ -201,6 +264,59 @@ def self_test():
     # exempt entry for a non-skill / unknown skill is inert; stamp preserves it
     st2 = {"_exempt": ex}
     assert stamp_state(st2, ["b"], {}, now) == ["b"] and st2["_exempt"] is ex
+    # --- stamp validation: future/forged stamps must not evade forever ---
+    for bad_ts in (now + 100 * 365 * D, "9999-01-01", float("inf"),
+                   float("nan"), True, 0, -5, "soon", {}, []):
+        # invalid first_seen + old mtime: falls back, still propose-archive
+        r = candidates({}, ["a"], {"a": now - 90 * D}, now, first_seen={"a": bad_ts})
+        assert r[0][1] == "propose-archive" and "invalid/future first_seen" in r[0][2], (bad_ts, r)
+        # invalid first_seen + young mtime: age unknown, NEVER known-young
+        r = candidates({}, ["a"], {"a": now}, now, first_seen={"a": bad_ts})
+        assert r[0][1] == "watch" and "age unknown" in r[0][2] \
+            and "known young" not in r[0][2], (bad_ts, r)
+        # --stamp repairs it instead of being blocked by it forever
+        st3 = {"a": bad_ts}
+        assert stamp_state(st3, ["a"], {}, now) == ["a"] and st3["a"] == now, bad_ts
+    # forged state stamp cannot hide a valid old fitness stamp
+    fit_old = {"a": {"uses": 0, "first_seen": now - 90 * D}}
+    r = candidates(fit_old, ["a"], {"a": now}, now, first_seen={"a": now + 365 * D})
+    assert r[0][1] == "propose-archive" and "invalid/future" in r[0][2], r
+    # within 1d skew is honest clock drift: known young, age clamped >= 0
+    r = candidates({}, ["a"], {"a": now}, now, first_seen={"a": now + D // 2})
+    assert r[0][1] == "watch" and "known young, first seen 0d" in r[0][2], r
+    assert one({}, "a", now + D // 2) == "watch"          # mtime within skew
+    # future/NaN mtime is flagged for review, not read as youth
+    for bad_mt in (now + 100 * 365 * D, float("nan"), float("inf"), 0, True):
+        r = candidates({}, ["a"], {"a": bad_mt}, now)
+        assert r[0][1] == "propose-review" and "invalid/future" in r[0][2], (bad_mt, r)
+    # future/NaN last_used cannot prove recent use; absent still inert
+    for bad_last in (now + 100 * 365 * D, float("nan"), "9999-01-01", True):
+        e = {"uses": 2, "successes": 2, "failures": 0, "verdicts": 0,
+             "positive_verdicts": 0, "last_used": bad_last}
+        r = candidates({"s": e}, ["s"], {"s": now}, now)
+        assert r[0][1] == "propose-review" and "invalid/future last_used" in r[0][2], (bad_last, r)
+    e = {"uses": 2, "successes": 2, "failures": 0, "verdicts": 0, "positive_verdicts": 0}
+    assert one({"s": e}, "s", now) is None                # no last_used: unchanged
+    assert one({"s": {**e, "last_used": now + D // 2}}, "s", now) is None  # skew ok
+    # review_by capped: far-future exemption is lapsed, 90d boundary active
+    for far in (now + (MAX_EXEMPT_DAYS + 1) * D, now + 100 * 365 * D,
+                float("inf"), float("nan"), True):
+        r = candidates({}, ["g"], {"g": now}, now, first_seen={"g": now - 90 * D},
+                       exempt={"g": {"reason": "router", "review_by": far}})
+        assert r[0][1] == "propose-archive" and "exemption lapsed" in r[0][2], (far, r)
+    r = candidates({}, ["g"], {"g": now}, now, first_seen={"g": now - 90 * D},
+                   exempt={"g": {"reason": "router",
+                                 "review_by": now + MAX_EXEMPT_DAYS * D}})
+    assert r[0][1] == "watch" and "gatekeeper-exempt" in r[0][2], r
+    # valid stamp never overwritten by repair; used skill never stamped
+    st4 = {"a": now - 5 * D}
+    assert stamp_state(st4, ["a"], {}, now) == [] and st4["a"] == now - 5 * D
+    st5 = {"a": now + 365 * D}
+    assert stamp_state(st5, ["a"], {"a": {"uses": 1}}, now) == [] \
+        and st5["a"] == now + 365 * D  # used: last_used path judges it, not stamp
+    try:
+        stamp_state({}, ["a"], {}, float("nan")); assert False, "nan now stamped"
+    except ValueError: pass
     print("self-test PASS"); return 0
 
 if __name__ == "__main__": sys.exit(main())
