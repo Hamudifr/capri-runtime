@@ -39,6 +39,7 @@ import argparse
 import collections
 import datetime
 import json
+import os
 import pathlib
 import re
 import statistics
@@ -233,12 +234,13 @@ def measure(home, as_of):
         stale[cat] = {"bullets": len(hits), "lines": hits[:12]}
 
     # Bullet dates.
-    dated, undated, all_dates = 0, [], []
+    dated, undated, all_dates, latest = 0, [], [], []
     for no, t in bullets:
-        ds = parse_dates(t)
+        ds = parse_dates(t)  # once per bullet (was up to 4x via dates_info)
         if ds:
             dated += 1
             all_dates.extend(ds)
+            latest.append(max(ds))
         else:
             undated.append(no)
     dates_info = {
@@ -248,18 +250,18 @@ def measure(home, as_of):
         "oldest_date": min(all_dates).isoformat() if all_dates else None,
         "newest_date": max(all_dates).isoformat() if all_dates else None,
         "bullets_latest_date_over_30d_old": sum(
-            1 for _, t in bullets
-            if parse_dates(t) and
-            (as_of - max(parse_dates(t))).days > 30),
+            1 for d in latest if (as_of - d).days > 30),
     }
 
     # Retrieval keywords.
     low = mem.lower()
+    low_lines = [ln.lower() for ln in lines]  # was: lower() per term x line
     probes = {}
     for term in PROBES:
+        t = term.lower()
         probes[term] = {
-            "occurrences": low.count(term.lower()),
-            "lines": sum(1 for ln in lines if term.lower() in ln.lower()),
+            "occurrences": low.count(t),
+            "lines": sum(1 for ln in low_lines if t in ln),
         }
     missing_probes = [t for t, v in probes.items() if v["occurrences"] == 0]
 
@@ -282,35 +284,67 @@ def measure(home, as_of):
     missing_paths = [p for p in pointed
                      if not (home / p[2:]).exists()]
 
-    # Warm inventory (metadata only).
+    # Warm inventory (metadata only) + safe-demotion candidates, in ONE
+    # scandir walk. Was: rglob("*") + rglob("WARM*.md") + a Path
+    # relative_to() per file (~1.1k files) -- ~65% of measure() time,
+    # growing with every coordination file ever written. Semantics kept:
+    # symlinked dirs not descended, inventory excludes __pycache__ files
+    # (demotion candidates do NOT -- WARM*.md under __pycache__ counted
+    # before and still does), unreadable dirs skipped, largest ties break
+    # by path descending, candidates sorted by full path string.
     warm_dir = home / "workspace" / "capri-coordination"
     warm = {"dir": str(warm_dir), "exists": warm_dir.is_dir()}
-    if warm_dir.is_dir():
-        files = [p for p in warm_dir.rglob("*")
-                 if p.is_file() and "__pycache__" not in p.parts]
-        sizes = sorted(((p.stat().st_size, str(p.relative_to(warm_dir)))
-                        for p in files), reverse=True)
+    warm_candidates = []  # full path strings, sorted below
+    if warm["exists"]:
+        sizes = []  # (bytes, relpath) inventory, __pycache__ excluded
+        # Original filter was "__pycache__" not in p.parts, which also
+        # excludes everything if an ancestor component matches.
+        pycache_ancestor = "__pycache__" in warm_dir.parts
+        stack = [(str(warm_dir), "", pycache_ancestor)]
+        while stack:
+            dirpath, rel, in_pycache = stack.pop()
+            try:
+                entries = list(os.scandir(dirpath))
+            except OSError:
+                continue
+            for e in entries:
+                erel = f"{rel}{e.name}"
+                if e.name.startswith("WARM") and e.name.endswith(".md"):
+                    warm_candidates.append(e.path)
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append((e.path, erel + "/",
+                                      in_pycache or e.name == "__pycache__"))
+                    elif not in_pycache and e.is_file():
+                        sizes.append((e.stat().st_size, erel))
+                except OSError:
+                    continue
+        sizes.sort(reverse=True)
         warm.update({
-            "files": len(files),
-            "md_files": sum(1 for p in files if p.suffix == ".md"),
+            "files": len(sizes),
+            # Path.suffix == ".md" (so ".md" itself does not count).
+            "md_files": sum(1 for _, rel in sizes
+                            if rel.rsplit("/", 1)[-1].rfind(".") > 0
+                            and rel.endswith(".md")),
             "total_bytes": sum(s for s, _ in sizes),
             "largest": [{"path": rel, "bytes": s} for s, rel in sizes[:5]],
         })
+        # Path ordering compares components, not the joined string
+        # (WARM-x/ sorts before WARM-x.md); split-key preserves it.
+        warm_candidates.sort(key=lambda p: tuple(p.split("/")))
 
     # Safe-demotion check: a long bullet may only be demoted (shortened
     # to a pointer in MEMORY.md) without loss if its exact text already
     # lives in a warm file. Anything else is report-only excess: copy
     # verbatim to warm first, verify, then demote (move != delete).
     warm_texts = {}
-    coord = home / "workspace" / "capri-coordination"
-    warm_candidates = (sorted(coord.rglob("WARM*.md")) if coord.is_dir()
-                       else [])
     topics = home / "memory" / "topics"
     if topics.is_dir():
-        warm_candidates += sorted(topics.glob("*.md"))
+        warm_candidates += [str(p) for p in sorted(topics.glob("*.md"))]
     for p in warm_candidates:
-        if p.is_file():
-            warm_texts[str(p.relative_to(home))] = p.read_text(
+        pp = pathlib.Path(p)
+        if pp.is_file():
+            warm_texts[str(pp.relative_to(home))] = pp.read_text(
                 encoding="utf-8", errors="replace")
     verbatim = []
     for no, t in bullets:
