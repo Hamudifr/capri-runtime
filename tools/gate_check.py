@@ -27,8 +27,8 @@ neither half is dropped or translated into the other:
                      "outcome": "success"}],     // success|pass|passed|
                                                  // succeeded|fail|failed|failure
       "verdict":   {"by": "hamudi", "date": "2026-12-22",
-                    "result": "pass"},           // or a list of such objects;
-                                                 // pass|passed|promote|approved|
+                    "result": "pass",            // or a list of such objects;
+                    "skill_md_sha256": "<hex>"}, // pass|passed|promote|approved|
                                                  // approve|fail|reject|refine
       "eval_fixture": "references/EVAL-SET.md"   // optional, relative, in-dir
       // provenance half (lane05, preserved verbatim, type-checked):
@@ -56,10 +56,23 @@ What counts, honestly:
     - real_use: a successful real_uses[] entry, OR a successful outcomes[]
       entry carrying an evidence_ref (ledger-backed, dated, attributable).
       Aggregate fitness counts alone do not count.
-    - verdict: ONLY a structured verdict{by, date, result} with a passing
-      result, and the LATEST verdict in the list decides (a later
-      reject/refine/fail supersedes an earlier pass; negative verdicts
-      never promote). Aggregate positive counts (fitness.positive_verdicts,
+    - verdict (policy, lane19 2026-12-22): ONLY a structured
+      verdict{by, date, result[, skill_md_sha256]}. `by` must be exactly
+      "hamudi", "capri-self", or "external:<name>" (name non-empty);
+      anything else is a schema/policy error. Only hamudi + external:*
+      DECIDE promotion; capri-self verdicts are recorded and shown in the
+      reason but never promote and never block a deciding verdict (a
+      capri-self negative is a warn note only). The latest DECIDING
+      verdict (by date, tie: later in list) decides: a deciding negative
+      blocks until a newer deciding positive. Verdict date must be a
+      valid date, not in the future, and >= the latest real_uses[]/
+      outcomes[] date it judges (no such dates: not-future only).
+      skill_md_sha256 binds the verdict to the SKILL.md bytes judged
+      (sha256 hex of the raw file): a deciding positive whose hash no
+      longer matches is STALE and holds (record kept, not deleted); a
+      deciding positive with NO hash is legacy/unbound and also holds --
+      unbound does not promote, honestly. Aggregate positive counts
+      (fitness.positive_verdicts,
       derived.verdict_backed, outcomes[].verdict="positive", evidence
       strings) carry no by/date at source and NEVER satisfy this gate --
       inventing by/date to convert them is exactly what this gate exists
@@ -70,7 +83,8 @@ Gates (all must pass to PROMOTE; any fail -> HOLD with reasons):
     2. trigger         frontmatter name == dir name, description >=30 chars
     3. eval_fixture    eval/fixture/test file with >=3 cases, or declared
     4. real_use        >=1 structured real-use record, outcome success/pass
-    5. verdict         structured verdict, result pass/promote/approved
+    5. verdict         latest deciding (hamudi/external:*) verdict is
+                       positive, date-valid, hash-bound to current SKILL.md
 
 Hardening vs the lane09 prototype:
     - --all sweeps a skills root; --warn-only reports but always exits 0
@@ -81,14 +95,16 @@ Hardening vs the lane09 prototype:
       path traversal in eval_fixture all become HOLD reasons. In --all,
       one broken skill never stops the rest.
     - Deterministic output: skills and fixture candidates sorted, JSON
-      keys sorted, no timestamps, no absolute paths, no today-dependent
-      checks (future dates are not judged), capped file reads.
+      keys sorted, no timestamps, no absolute paths, capped file reads.
+      One today-dependent check by policy: a future verdict date is a
+      schema/policy error (lane19). --warn-only still always exits 0.
 
 Exit codes: 0 = promote (or any result under --warn-only),
             1 = hold, 2 = usage / IO error (missing dir/root, no skills).
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -119,7 +135,11 @@ PROVENANCE_KEYS = EVIDENCE_KEYS - {"schema_version", "skill", "real_uses",
 OUTCOME_RESULTS = {"success", "failure", "partial", "pending"}
 OUTCOME_VERDICTS = {"positive", "negative", "none"}
 REAL_USE_KEYS = {"date", "task", "outcome", "evidence"}
-VERDICT_KEYS = {"by", "date", "result", "notes"}
+VERDICT_KEYS = {"by", "date", "result", "notes", "skill_md_sha256"}
+# Verdict attribution policy (lane19): only these `by` values are valid;
+# only hamudi + external:<name> decide promotion, capri-self never does.
+VERDICT_BY = re.compile(r"^(hamudi|capri-self|external:\S.*)$")
+SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 EVIDENCE_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -211,11 +231,14 @@ EVIDENCE_SCHEMA = {
             "type": "object", "additionalProperties": False,
             "required": ["by", "date", "result"],
             "properties": {
-                "by": {"type": "string", "minLength": 1},
+                "by": {"type": "string", "maxLength": 80,
+                       "pattern": r"^(hamudi|capri-self|external:\S.*)$"},
                 "date": {"type": "string", "format": "date",
                          "pattern": r"^\d{4}-\d{2}-\d{2}$"},
                 "result": {"enum": sorted(ALL_VERDICTS)},
                 "notes": {"type": "string"},
+                "skill_md_sha256": {"type": "string",
+                                    "pattern": r"^[0-9a-f]{64}$"},
             },
         },
     },
@@ -247,6 +270,33 @@ def _is_calendar_date(value):
         return False
 
 
+def valid_verdict_by(value):
+    return (isinstance(value, str) and len(value) <= 80
+            and bool(VERDICT_BY.match(value)))
+
+
+def is_deciding_by(value):
+    """hamudi / external:* decide promotion; capri-self never does."""
+    return value == "hamudi" or (isinstance(value, str)
+                                  and value.startswith("external:"))
+
+
+def skill_md_sha256(skill_dir):
+    """sha256 hex of the raw SKILL.md bytes, or None if absent/unreadable.
+    This is the binding a verdict's skill_md_sha256 is compared against."""
+    path = Path(skill_dir) / "SKILL.md"
+    if not path.is_file():
+        return None
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
 def parse_frontmatter(text):
     """Minimal `key: value` frontmatter parse; BOM/CRLF tolerant."""
     text = text.lstrip("\ufeff").replace("\r\n", "\n")
@@ -274,7 +324,7 @@ def inside_dir(skill_dir, path):
 
 # ------------------------------------------------------- evidence + schema
 
-def validate_evidence(data, skill_name=None):
+def validate_evidence(data, skill_name=None, today=None):
     """Schema-validate an evidence record. Returns sorted error strings.
 
     Mirrors EVIDENCE_SCHEMA using only the stdlib, so the checker needs no
@@ -325,15 +375,35 @@ def validate_evidence(data, skill_name=None):
             errors += _validate_entry(verdict, VERDICT_KEYS,
                                       ("by", "date", "result"), label)
             if isinstance(verdict, dict):
-                if "by" in verdict and not _nonempty_str(verdict["by"]):
-                    errors.append(f"{label}.by must be a non-empty string")
+                if "by" in verdict and not valid_verdict_by(verdict["by"]):
+                    errors.append(
+                        f"{label}.by {verdict['by']!r} invalid: must be "
+                        f"'hamudi', 'capri-self' or 'external:<name>'")
                 if "date" in verdict and not valid_date(verdict["date"]):
                     errors.append(f"{label}.date not a valid YYYY-MM-DD date")
+                elif "date" in verdict:
+                    # Policy (lane19): not future, and not before the
+                    # latest real-use/evidence date it judges. With no
+                    # real_uses/outcomes dates, not-future is the only rule.
+                    today_s = (today or datetime.date.today()).isoformat()
+                    if verdict["date"] > today_s:
+                        errors.append(f"{label}.date {verdict['date']} is in "
+                                      f"the future (today {today_s})")
+                    latest_ev = _latest_evidence_date(data)
+                    if latest_ev and verdict["date"] < latest_ev:
+                        errors.append(
+                            f"{label}.date {verdict['date']} predates latest "
+                            f"real-use/evidence date {latest_ev} it judges")
                 if "result" in verdict and verdict["result"] not in ALL_VERDICTS:
                     errors.append(f"{label}.result {verdict['result']!r} "
                                   f"not one of {sorted(ALL_VERDICTS)}")
                 if "notes" in verdict and not isinstance(verdict["notes"], str):
                     errors.append(f"{label}.notes must be a string")
+                if "skill_md_sha256" in verdict and not (
+                        isinstance(verdict["skill_md_sha256"], str)
+                        and SHA256_HEX.match(verdict["skill_md_sha256"])):
+                    errors.append(f"{label}.skill_md_sha256 must be 64 "
+                                  f"lowercase hex chars (sha256 of SKILL.md)")
     errors += _validate_provenance(data, skill_name)
     if "eval_fixture" in data:
         declared = data["eval_fixture"]
@@ -342,6 +412,17 @@ def validate_evidence(data, skill_name=None):
         elif os.path.isabs(declared) or ".." in Path(declared).parts:
             errors.append("eval_fixture must be a relative path inside the skill dir")
     return sorted(errors)
+
+
+def _latest_evidence_date(data):
+    """Latest valid date among real_uses[]/outcomes[], or None."""
+    dates = []
+    for key in ("real_uses", "outcomes"):
+        entries = data.get(key)
+        if isinstance(entries, list):
+            dates += [e["date"] for e in entries
+                      if isinstance(e, dict) and valid_date(e.get("date"))]
+    return max(dates) if dates else None
 
 
 def _is_int(value):
@@ -658,23 +739,54 @@ def check_real_use(evidence, source, schema_errors):
     return False, "evidence has no real_uses or outcomes records"
 
 
-def check_verdict(evidence, source, schema_errors):
+def check_verdict(evidence, source, schema_errors, current_sha256=None):
     blocked = _evidence_gate_block(evidence, source, schema_errors)
     if blocked:
         return False, blocked
     verdict = evidence.get("verdict")
     if verdict is not None:
         verdicts = verdict if isinstance(verdict, list) else [verdict]
-        # Latest verdict decides (by date, then record order; lane06):
-        # an earlier pass never overrides a later reject/refine.
         dicts = [(i, v) for i, v in enumerate(verdicts) if isinstance(v, dict)]
-        latest = max(dicts, key=lambda iv: (str(iv[1].get("date", "")), iv[0]))[1] if dicts else {}
-        if isinstance(latest, dict) and latest.get("result") in OK_VERDICTS:
-            return True, (f"verdict {latest['result']} by {latest['by']} "
-                          f"on {latest['date']}")
-        return False, (f"latest verdict is {latest.get('result')!r} by "
-                       f"{latest.get('by')} on {latest.get('date')} "
-                       f"(negative verdicts never promote)")
+        # Policy (lane19): only hamudi/external:* decide. capri-self is
+        # recorded, never promotes, never blocks a deciding verdict; a
+        # capri-self negative is a warn note in the reason only.
+        self_neg = [v for _, v in dicts if v.get("by") == "capri-self"
+                    and v.get("result") not in OK_VERDICTS]
+        warn = (f"; warn: capri-self negative verdict recorded "
+                f"({self_neg[-1].get('result')} on {self_neg[-1].get('date')}), "
+                f"does not block deciding verdicts" if self_neg else "")
+        deciding = [(i, v) for i, v in dicts if is_deciding_by(v.get("by"))]
+        if not deciding:
+            seen = ", ".join(sorted({str(v.get("by")) for _, v in dicts})) or "none"
+            return False, (f"no deciding verdict (by={seen}); only hamudi / "
+                           f"external:<name> promote, capri-self is recorded "
+                           f"but never promotes{warn}")
+        # Latest deciding verdict decides (by date, tie: later in list):
+        # a deciding negative blocks until a newer deciding positive.
+        latest = max(deciding,
+                     key=lambda iv: (str(iv[1].get("date", "")), iv[0]))[1]
+        if latest.get("result") not in OK_VERDICTS:
+            return False, (f"latest deciding verdict is "
+                           f"{latest.get('result')!r} by {latest.get('by')} on "
+                           f"{latest.get('date')} (blocks promotion until a "
+                           f"newer hamudi/external positive){warn}")
+        bound = latest.get("skill_md_sha256")
+        if not bound:
+            return False, (f"deciding verdict {latest['result']} by "
+                           f"{latest['by']} on {latest['date']} is "
+                           f"legacy/unbound (no skill_md_sha256): unbound "
+                           f"verdicts do not promote; re-judge current "
+                           f"SKILL.md to bind it{warn}")
+        if current_sha256 is None or bound != current_sha256:
+            return False, (f"deciding verdict {latest['result']} by "
+                           f"{latest['by']} on {latest['date']} is stale: "
+                           f"skill_md_sha256 {bound[:12]}... != current "
+                           f"SKILL.md {str(current_sha256)[:12]}... (SKILL.md "
+                           f"changed since verdict; record kept, re-judge "
+                           f"to promote){warn}")
+        return True, (f"verdict {latest['result']} by {latest['by']} on "
+                      f"{latest['date']}, bound to current SKILL.md "
+                      f"sha256 {bound[:12]}...{warn}")
     # No structured verdict: aggregate counts carry no by/date at source.
     fitness = evidence.get("fitness") or {}
     outcomes = evidence.get("outcomes") or []
@@ -702,7 +814,8 @@ def check(skill_dir, evidence_path=None):
         ("trigger", *check_trigger(skill_dir, text)),
         ("eval_fixture", *check_eval_fixture(skill_dir, evidence, schema_errors)),
         ("real_use", *check_real_use(evidence, source, schema_errors)),
-        ("verdict", *check_verdict(evidence, source, schema_errors)),
+        ("verdict", *check_verdict(evidence, source, schema_errors,
+                                  skill_md_sha256(skill_dir))),
     ]
     return {
         "skill": skill_dir.name,
@@ -811,7 +924,9 @@ def _write_good_skill(path, bom_crlf=False):
         "schema_version": 1, "skill": path.name,
         "real_uses": [{"date": "2026-12-22", "task": "gate self-test",
                        "outcome": "success"}],
-        "verdict": {"by": "self-test", "date": "2026-12-22", "result": "pass"},
+        # lane19 policy: deciding by + hash bound to the SKILL.md judged.
+        "verdict": {"by": "hamudi", "date": "2026-12-22", "result": "pass",
+                    "skill_md_sha256": skill_md_sha256(path)},
     }))
 
 
@@ -896,7 +1011,8 @@ def self_test():
                 "skill": d.name,
                 "real_uses": [{"date": "2026-12-22", "task": "t",
                                "outcome": "failed"}],
-                "verdict": {"by": "x", "date": "2026-12-22", "result": "reject"}}))
+                "verdict": {"by": "hamudi", "date": "2026-12-22",
+                            "result": "reject"}}))
         variant("m-honest-failure", honest_failure)
 
         for name, d in sorted(malformed.items()):
@@ -967,10 +1083,16 @@ def self_test():
         v2root = Path(tmp) / "v2"
         v2root.mkdir()
 
-        def v2_skill(name, record):
+        def v2_skill(name, record, bind=True):
             d = v2root / name
             d.mkdir()
             _write_good_skill(d)
+            if bind and isinstance(record.get("verdict"), (dict, list)):
+                vs = record["verdict"] if isinstance(record["verdict"], list) \
+                    else [record["verdict"]]
+                for v in vs:
+                    if isinstance(v, dict):
+                        v.setdefault("skill_md_sha256", skill_md_sha256(d))
             (d / "evidence.json").write_text(json.dumps(record))
             return d
 
@@ -1024,12 +1146,71 @@ def self_test():
                "negative verdict promoted or schema-invalid")
         rec = provenance_record(
             "v2-superseded", schema_version=2,
-            verdict=[{"by": "hamudi", "date": "2026-12-20", "result": "pass"},
+            verdict=[{"by": "hamudi", "date": "2026-12-22", "result": "pass"},
                      {"by": "hamudi", "date": "2026-12-22",
-                      "result": "refine"}])
+                      "result": "refine"}])  # tie: later in list decides
         r = check_safe(v2_skill("v2-superseded", rec))
         expect(r["decision"] == "hold",
                "earlier pass promoted despite later negative verdict")
+
+        # ---- lane19 verdict policy: who decides, dates, hash binding
+        def policy_skill(name, verdict, bind=True, **over):
+            rec = provenance_record(name, schema_version=2, verdict=verdict,
+                                    **over)
+            return check_safe(v2_skill(name, rec, bind=bind))
+
+        r = policy_skill("v2-capri-self",
+                         {"by": "capri-self", "date": "2026-12-22",
+                          "result": "pass"})
+        expect(r["decision"] == "hold" and r["schema_errors"] == [],
+               "capri-self positive promoted or schema-invalid")
+        r = policy_skill("v2-external",
+                         {"by": "external:lane19-tester",
+                          "date": "2026-12-22", "result": "pass"})
+        expect(r["decision"] == "promote", "external:* positive not promoted")
+        r = policy_skill("v2-bad-by",
+                         {"by": "self-test", "date": "2026-12-22",
+                          "result": "pass"})
+        expect(r["decision"] == "hold" and r["schema_errors"],
+               "bad verdict-by accepted")
+        r = policy_skill("v2-future",
+                         {"by": "hamudi", "date": "2999-01-01",
+                          "result": "pass"})
+        expect(r["decision"] == "hold" and r["schema_errors"],
+               "future verdict date accepted")
+        r = policy_skill("v2-before-evidence",
+                         {"by": "hamudi", "date": "2026-12-21",
+                          "result": "pass"})  # outcomes dated 2026-12-22
+        expect(r["decision"] == "hold" and r["schema_errors"],
+               "verdict predating evidence accepted")
+        r = policy_skill("v2-legacy-unbound",
+                         {"by": "hamudi", "date": "2026-12-22",
+                          "result": "pass"}, bind=False)
+        expect(r["decision"] == "hold" and r["schema_errors"] == []
+               and "unbound" in r["gates"][4]["reason"],
+               "legacy unbound verdict promoted")
+        r = policy_skill("v2-stale",
+                         {"by": "hamudi", "date": "2026-12-22",
+                          "result": "pass", "skill_md_sha256": "0" * 64},
+                         bind=False)
+        expect(r["decision"] == "hold"
+               and "stale" in r["gates"][4]["reason"],
+               "stale-hash verdict promoted")
+        r = policy_skill("v2-neg-then-pos",
+                         [{"by": "hamudi", "date": "2026-12-22",
+                           "result": "reject"},
+                          {"by": "external:lane19-tester",
+                           "date": "2026-12-22", "result": "pass"}])
+        expect(r["decision"] == "promote",
+               "newer deciding positive did not supersede negative")
+        r = policy_skill("v2-self-neg-then-hamudi",
+                         [{"by": "capri-self", "date": "2026-12-22",
+                           "result": "refine"},
+                          {"by": "hamudi", "date": "2026-12-22",
+                           "result": "pass"}])
+        expect(r["decision"] == "promote"
+               and "warn: capri-self negative" in r["gates"][4]["reason"],
+               "capri-self negative blocked hamudi positive")
 
         # Malformed provenance variants rejected, never crash.
         bad_variants = {
@@ -1063,7 +1244,9 @@ def self_test():
           f"sweep deterministic, warn-only/enforcing exit codes correct; "
           f"v2: provenance parses+preserved, aggregate/fake/negative "
           f"verdicts hold, genuine v2 promotes, 9 malformed provenance "
-          f"variants rejected")
+          f"variants rejected; lane19: capri-self/bad-by/future/"
+          f"before-evidence/unbound/stale hold, external + neg-then-pos "
+          f"promote, capri-self negative warns only")
     return 0
 
 
