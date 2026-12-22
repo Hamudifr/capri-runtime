@@ -33,7 +33,7 @@ Anti-false-pass contract (2026-12-22, lane 4):
 - Counts are bounded/shrink-guarded, not just present: quality-live
   skills_with_fitness <= live skills, verdict_backed <= used, kernel
   listing_skills >= live skills, retrieval cases >= 12 (a checker that
-  shrinks to 1/1 or inflates past live fails, like eval/doc-ledger).
+  shrinks to 1/1 or inflates past live fails).
 - Genesis is checked LIVE (conformance + quality on real data), not only
   via selftests: L-1 skills, count drift, or invalid/duplicate fitness
   records excluded by quality fail the gate even though those tools
@@ -44,18 +44,40 @@ Anti-false-pass contract (2026-12-22, lane 4):
   to print the exact contract can still forge; this gate stops accidental,
   stub, and fake-HOME false passes, not a hostile rewrite of trusted code.
 
-Log-only checks (2026-12-22, lane 15): WARN_CHECKS run the self-tests of
-the newer evidence tools (evidence_gate, revert_log, gate_check) so health
-sees them, but a failure there prints WARN and never changes the exit code
-or the blocking count -- they are observed, not yet trusted as gates.
-Promotion to CHECKS is a separate, deliberate edit. Warn validators keep
-the same contract as blocking self-tests (explicit success line + count +
-shrink floor; no live surface exists to cross-count, like eval/doc-ledger).
-One deliberate difference: the warn path skips the generic FAIL/WARNING
-token scan, because gate_check's self-test prints [FAIL] lines for its
-intentionally-bad fixtures on a passing run. Each warn validator instead
-forbids its own tool's failure form explicitly (a '^FAIL ' case line, or
-'SELF-TEST FAIL'), so a real regression still warns instead of passing.
+Consolidation 19 -> 11 routine blocking lines (2026-12-22, lane03;
+simplify-speed lane17 audit + lane03 negative tests, 18 seeded failures in
+a fixture HOME): every removed predicate survives in a named keeper.
+- memory budget -> memory compression live (same pinned 22000, tightened
+  to chars >= pin so the exact-22000 edge the old strict < caught fails).
+- registry drift -> registry frontmatter (phantom/missing/desc drift) +
+  surfaces line (stray skill dir without SKILL.md, the one seed the
+  frontmatter check passed).
+- skill integration -> skills validator + registry frontmatter (yaml,
+  desc sync/length, catalog, registry, routing) + an in-process
+  provenance-form scan on the skills line (integration's stricter
+  provenance regex was the one seed the validator passed).
+- start-packet drift is NOT a duplicate (phantom routing, prose-only
+  routing, missing CAPRI pointer, deleted count claim all pass stale +
+  validator), so it merges into the stale-surfaces line: both checkers
+  still run, both must pass, one line.
+- The 4 theatre-tool self-tests (eval-claim, doc-ledger, evidence-gate,
+  revert-log) left with their tools, archived by lane02 (no live input, no
+  consumer; recoverable in archive/continue-until-done-2026-12-22/).
+- 3 remaining checker self-tests (genesis conformance/quality, gate-check)
+  are conditional:
+  a self-test can only newly fail when its checker changed, so it runs
+  (blocking, extra line that run) only when the tool file's sha256, this
+  gate's sha256, or the Python version differs from the recorded pass in
+  tools/skill-data/capri-check/selftest-state.json; missing/corrupt state
+  = run. Unchanged = no line, counted in the overall summary.
+  --self-test always runs all 3. Gate-check, formerly log-only, is
+  blocking when it runs: one policy, no WARN nobody must act on. Validators
+  keep the explicit success-line + count + shrink-floor contract and skip
+  the generic FAIL-token scan (gate_check prints [FAIL] fixture lines on
+  a passing run); each forbids its own failure form instead. Residual
+  limit: whoever can rewrite a checker can also rewrite the state file --
+  same trust level as rewriting this gate; the hash stops accidental
+  stale-pass reuse, not a hostile edit of trusted code.
 
 Usage: python3 ~/workspace/tools/capri_check.py [--quick] [--self-test]
 Exit: 0 = full pass, 1 = any check failed, 2 = usage error,
@@ -64,7 +86,7 @@ Exit: 0 = full pass, 1 = any check failed, 2 = usage error,
           mistake quick for healthy).
 Never claim healthy without running it (full, exit 0).
 """
-import concurrent.futures, os, pathlib, re, subprocess, sys
+import concurrent.futures, hashlib, json, os, pathlib, re, subprocess, sys
 
 WS = pathlib.Path(__file__).resolve().parents[1]      # tools/ -> workspace/
 HOME_DIR = WS.parent                                  # real home, not $HOME
@@ -83,22 +105,14 @@ SURFACES = [
 # (name, argv, fix, validator, source-marker the real checker must contain)
 CHECKS = [
     ("skills validator", ["tools/skill-checks/capri-skill-creator/validate_skills.py"],
-     "fix the named skill frontmatter/body; validator output names the file",
+     "fix the named skill frontmatter/body/provenance form; validator output names the file",
      "skills", "CATALOG.md"),
-    ("memory budget", ["tools/skill-checks/capri-learning/memory_budget.py"],
-     "replace incident chronology in MEMORY.md with short general rules + pointers",
-     "memory", "MEMORY.md"),
-    ("registry drift", ["tools/skill-checks/capri-quantum-control/registry_check.py"],
-     "regenerate/repair registry in tools/skill-data; no phantom or missing skills",
-     "registry", "registry.json"),
     ("registry frontmatter", ["tools/skill-data/build_registry.py", "--check"],
      "frontmatter is identity/description truth: run build_registry.py to regen registry",
      "frontmatter", "registry.json"),
-    ("start-packet drift", ["tools/skill-checks/capri-fetch-core/drift_check.py"],
-     "update CAPRI.md/FETCH-CORE.md stale counts/state in place; routing table must cover every skill dir, no phantoms",
-     "drift", "FETCH-CORE.md"),
-    ("stale surfaces", ["tools/skill-checks/capri-fetch-core/stale_surface_check.py"],
-     "canonical surface count/status drifted from reality: update in place or mark historical/superseded with pointer",
+    ("stale surfaces + start-packet drift", ["tools/skill-checks/capri-fetch-core/stale_surface_check.py"],
+     "surface count/status drifted: update in place or mark historical/superseded with pointer; "
+     "routing drift: FETCH-CORE table must cover every skill dir, no phantoms, CAPRI.md pointer + live count claim present",
      "stale", "FETCH-CORE.md"),
     ("fitness data", ["tools/skill-checks/capri-evolution/fitness_check.py"],
      "fitness.json lives in tools/skill-data; log only real verdict-backed use",
@@ -106,16 +120,6 @@ CHECKS = [
     ("outcomes ledger", ["tools/skill-data/capri-evolution/validate_outcomes.py"],
      "outcomes.jsonl invalid/empty: fix rows in place, never truncate to pass",
      "outcomes", "outcomes.jsonl"),
-    ("skill integration", ["tools/skill-checks/capri-skill-creator/check_skill_integration.py", "--all"],
-     "skill invisible on a surface: add yaml/catalog/registry/routing/provenance per named omission; "
-     "checker mutation fixture: check_skill_integration.py --self-test",
-     "integration", "CATALOG.md"),
-    ("genesis conformance selftest", ["tools/genesis/conformance.py", "--selftest"],
-     "conformance checker regressed (negation/future/rejected arena must not earn L3/L4): fix checker, never the fixture",
-     "conf_selftest", "SKILL.md"),
-    ("genesis quality selftest", ["tools/genesis/quality.py", "--selftest"],
-     "quality dashboard regressed (reliability needs positive verdict + no unresolved cause): fix checker",
-     "quality_selftest", "fitness.json"),
     ("genesis conformance live", ["tools/genesis/conformance.py"],
      "live skills below L0 (L-1) or count drift vs skill dirs: fix the named skill's frontmatter/format; "
      "selftest passing does not excuse live failure",
@@ -123,15 +127,9 @@ CHECKS = [
     ("genesis quality live", ["tools/genesis/quality.py"],
      "live fitness data invalid/duplicate/empty (records excluded by quality): fix fitness.json rows in place, never delete history to pass",
      "quality_live", "fitness.json"),
-    ("eval claim selftest", ["tools/eval_claim_check.py", "--self-test"],
-     "eval-claim checker regressed (inflated pass^k must be rejected): fix checker, never the fixture; live tier awaits canonical results file",
-     "eval_claim_selftest", "tokens_per_success"),
     ("memory compression live", ["tools/memory_compression_check.py"],
      "hot tier over hard caps / duplicate lines / dangling pointed path: demote in place, never delete history to pass",
      "memory_compression", "MEMORY.md"),
-    ("doc ledger selftest", ["tools/doc_ledger.py", "--self-test"],
-     "doc-ledger checker regressed (drifted numbers must be caught): fix checker, never the fixture",
-     "doc_ledger_selftest", "ledger.jsonl"),
     ("kernel tokens live", ["tools/kernel_tokens.py", "--check"],
      "resident core+listing over pinned 11500 tok budget or core file missing: shrink MEMORY/skill listing in place; never raise the checker constant alone",
      "kernel_tokens", "MEMORY.md"),
@@ -148,19 +146,31 @@ PINNED_BUDGETS = {"memory_chars": 22000, "kernel_tokens": 11500,
                   "hot_chars": 36000}
 CORE_FILES = ["MEMORY.md", "SOUL.md", "IDENTITY.md", "USER.md", "AGENTS.md"]
 
-# Log-only (lane 15): same 5-tuple contract as CHECKS, but run() reports
-# failures as WARN and never counts them toward failures/exit code.
-WARN_CHECKS = [
-    ("evidence gate selftest (log-only)", ["tools/evidence_gate.py", "--self-test"],
-     "evidence_gate self-test regressed (stale/missing/tampered proof must block): fix checker, never the fixture; log-only, health exit unaffected",
-     "evidence_gate_selftest", "tree_digest"),
-    ("revert log selftest (log-only)", ["tools/revert_log.py", "--self-test"],
-     "revert_log self-test regressed (reverted-claim repeat must flag, hash chain must verify): fix checker, never the fixture; log-only, health exit unaffected",
-     "revert_log_selftest", "prev_hash"),
-    ("gate check selftest (log-only)", ["tools/gate_check.py", "--self-test"],
-     "gate_check self-test regressed (bad/malformed skills must hold, good must promote): fix checker, never the fixture; log-only, health exit unaffected",
-     "gate_check_selftest", "evidence.json"),
+# Merged into the stale-surfaces line (lane03): drift predicates are unique
+# (negative tests), so the checker still runs and must pass -- one line.
+ATTACHED = {
+    "stale surfaces + start-packet drift":
+        ("start-packet drift", ["tools/skill-checks/capri-fetch-core/drift_check.py"],
+         "update CAPRI.md/FETCH-CORE.md stale counts/state in place; routing table must cover every skill dir, no phantoms",
+         "drift", "FETCH-CORE.md"),
+}
+
+# Conditional checker self-tests (lane03): same 5-tuple contract as CHECKS
+# plus lenient_tokens (skip generic FAIL-token scan; validator forbids its
+# own failure form). Run blocking only when the tool/gate/Python changed
+# since the recorded pass; --self-test forces all. See header.
+CONDITIONAL_CHECKS = [
+    ("genesis conformance selftest", ["tools/genesis/conformance.py", "--selftest"],
+     "conformance checker regressed (negation/future/rejected arena must not earn L3/L4): fix checker, never the fixture",
+     "conf_selftest", "SKILL.md", False),
+    ("genesis quality selftest", ["tools/genesis/quality.py", "--selftest"],
+     "quality dashboard regressed (reliability needs positive verdict + no unresolved cause): fix checker",
+     "quality_selftest", "fitness.json", False),
+    ("gate check selftest", ["tools/gate_check.py", "--self-test"],
+     "gate_check self-test regressed (bad/malformed skills must hold, good must promote): fix checker, never the fixture",
+     "gate_check_selftest", "evidence.json", True),
 ]
+SELFTEST_STATE = WS / "tools/skill-data/capri-check/selftest-state.json"
 
 NEGATORS = {"not", "no", "never", "without", "n't", "zero", "0"}
 # (?<![\w-]) so hyphenated ids like 'medium-not-checked' are not hedges.
@@ -191,6 +201,35 @@ def live_context():
 
 def missing_surfaces(surfaces=SURFACES):
     return [str(p) for p in surfaces if not (p.is_file() and p.stat().st_size > 0)]
+
+
+def stray_skill_dirs(skills_dir=None):
+    """Dirs registry-drift counted but frontmatter/validator skip (lane03):
+    non-underscore dirs under custom-skills/ with no SKILL.md."""
+    skills_dir = skills_dir or (WS / "custom-skills")
+    if not skills_dir.is_dir():
+        return ["custom-skills/ missing"]
+    return sorted(d.name for d in skills_dir.iterdir()
+                  if d.is_dir() and not d.name.startswith("_")
+                  and not (d / "SKILL.md").is_file())
+
+
+# Skill-integration's stricter provenance form (lane03): heading must start
+# with provenance, or 'provenance' after start/./space + [:( ]. The skills
+# validator's looser regex passed '## Notes provenance'; integration failed.
+PROVENANCE_FORM = re.compile(
+    r"(^#{1,3}\s+provenance|(?:^|[.\s])provenance[: (])", re.M | re.I)
+
+
+def provenance_form_issues(skills_dir=None):
+    skills_dir = skills_dir or (WS / "custom-skills")
+    if not skills_dir.is_dir():
+        return ["custom-skills/ missing"]
+    return sorted(d.name for d in skills_dir.iterdir()
+                  if d.is_dir() and not d.name.startswith(("_", "."))
+                  and (d / "SKILL.md").is_file()
+                  and not PROVENANCE_FORM.search(
+                      (d / "SKILL.md").read_text(errors="ignore")))
 
 
 def _words_before(text, pos, n=3):
@@ -261,28 +300,6 @@ def v_skills(out, ctx):
             f"count {n} != live skill dirs {ctx['live']}")
 
 
-def v_memory(out, ctx):
-    m = _m(r"MEMORY\.md chars=(\d+) budget=(\d+) PASS\b", out)
-    if not m or not has_nonnegated_pass(out):
-        return False, "", "no explicit 'MEMORY.md chars=<n> budget=<b> PASS' line"
-    chars, budget = int(m.group(1)), int(m.group(2))
-    if chars != ctx["memory_chars"]:
-        return False, "", f"chars={chars} != actual MEMORY.md chars {ctx['memory_chars']} (stale/fake output)"
-    pin = PINNED_BUDGETS["memory_chars"]
-    if budget > pin:
-        return False, "", f"reported budget={budget} exceeds pinned {pin} (checker raised its own budget; raise PINNED_BUDGETS deliberately or shrink MEMORY.md)"
-    return (0 < chars < budget and chars < pin, f"chars={chars}/{budget} PASS (pin {pin})",
-            f"chars={chars} not in (0,{budget}) or not under pinned {pin}")
-
-
-def v_registry(out, ctx):
-    m = _m(r"registry=(\d+) dirs=(\d+) phantom=\[\] missing=\[\]", out)
-    if not m: return False, "", "no explicit 'registry=<n> dirs=<n> phantom=[] missing=[]' line"
-    reg, dirs = int(m.group(1)), int(m.group(2))
-    return (reg == dirs == ctx["live"] > 0, f"registry={reg} dirs={dirs} phantom=[] missing=[]",
-            f"registry={reg} dirs={dirs} live={ctx['live']} (must all match, >0)")
-
-
 def v_frontmatter(out, ctx):
     m = _m(r"PASS registry frontmatter: (\d+) skills in sync", out)
     if not m or not has_nonnegated_pass(out):
@@ -331,14 +348,6 @@ def v_outcomes(out, ctx):
     n = int(m.group(1))
     return (n > 0 and n == ctx["outcomes_rows"], f"{n} rows, 0 errors",
             f"rows={n} != actual outcomes.jsonl rows {ctx['outcomes_rows']} (or zero)")
-
-
-def v_integration(out, ctx):
-    m = _m(r"skill integration: (\d+) skills, all integrated", out)
-    if not m: return False, "", "no explicit 'skill integration: <n> skills, all integrated' line"
-    n = int(m.group(1))
-    return (n == ctx["live"] > 0, f"{n} skills, all integrated",
-            f"count {n} != live skill dirs {ctx['live']}")
 
 
 def v_conf_selftest(out, ctx):
@@ -397,15 +406,6 @@ def v_retrieval(out, ctx):
             f"Recall@3 {hits}/{total} corpus={corpus} PASS-lines={pass_lines} (need >=12 cases, all hit)")
 
 
-def v_eval_claim_selftest(out, ctx):
-    m = _m(r"PASS eval_claim_check self-test (\d+)/(\d+)", out)
-    if not m or not has_nonnegated_pass(out):
-        return False, "", "no explicit 'PASS eval_claim_check self-test <n>/<n>' line"
-    n, total = int(m.group(1)), int(m.group(2))
-    return (n == total >= 9, f"eval_claim_check self-test {n}/{total}",
-            f"self-test {n}/{total}, need all passing and >=9 cases (deleted cases must fail)")
-
-
 def v_memory_compression(out, ctx):
     m = _m(r"MEMORY\.md\s+([\d,]+) chars", out)
     h = _m(r"Hard gates: (.+)", out)
@@ -425,19 +425,10 @@ def v_memory_compression(out, ctx):
     if hot_cap > PINNED_BUDGETS["hot_chars"] or mem_cap > PINNED_BUDGETS["memory_chars"]:
         return False, "", (f"reported caps hot={hot_cap} memory={mem_cap} exceed pinned "
                            f"{PINNED_BUDGETS['hot_chars']}/{PINNED_BUDGETS['memory_chars']} (checker raised its own caps)")
-    if hot > PINNED_BUDGETS["hot_chars"] or chars > PINNED_BUDGETS["memory_chars"]:
+    if hot > PINNED_BUDGETS["hot_chars"] or chars >= PINNED_BUDGETS["memory_chars"]:
         return False, "", (f"hot={hot} MEMORY chars={chars} over pinned caps "
                            f"{PINNED_BUDGETS['hot_chars']}/{PINNED_BUDGETS['memory_chars']}")
     return (True, f"MEMORY chars={chars}, hot={hot}/{hot_cap}, {h.group(1).count('=PASS')} hard gates PASS", "")
-
-
-def v_doc_ledger_selftest(out, ctx):
-    m = _m(r"self-test PASS doc_ledger (\d+)/(\d+)", out)
-    if not m or not has_nonnegated_pass(out):
-        return False, "", "no explicit 'self-test PASS doc_ledger <n>/<n>' line"
-    n, total = int(m.group(1)), int(m.group(2))
-    return (n == total >= 7, f"doc_ledger self-test {n}/{total}",
-            f"self-test {n}/{total}, need all passing and >=7 cases")
 
 
 def v_kernel_tokens(out, ctx):
@@ -456,35 +447,6 @@ def v_kernel_tokens(out, ctx):
     return (0 < total <= budget and total <= pin and skills >= ctx["live"] > 0,
             f"kernel total={total}/{budget} tok (pin {pin}, floor {floor}), MEMORY chars={chars}, listing_skills={skills}",
             f"total={total} budget={budget} pin={pin} listing_skills={skills} live={ctx['live']} (listing must cover live skills)")
-
-
-def _counted_selftest(out, tool, floor):
-    """Shared warn-validator shape for '<tool> SELF-TEST n/n pass' tools.
-
-    Requires the explicit counted success line, every case's own PASS line
-    (count must equal n, so printing only the summary cannot pass), no
-    '^FAIL ' case line, and n at/above the shrink floor (deleted cases
-    warn, exactly as shrunk blocking self-tests fail).
-    """
-    m = _m(r"^SELF-TEST (\d+)/(\d+) pass$", out)
-    if not m or not has_nonnegated_pass(out):
-        return False, "", f"no explicit 'SELF-TEST <n>/<n> pass' line from {tool}"
-    if _m(r"^FAIL ", out):
-        return False, "", f"{tool} self-test has a FAIL case line"
-    n, total = int(m.group(1)), int(m.group(2))
-    pass_lines = len(re.findall(r"^PASS ", out, re.M))
-    ok = n == total >= floor and pass_lines == n
-    return (ok, f"{tool} self-test {n}/{total}",
-            f"{tool} self-test {n}/{total} PASS-lines={pass_lines}, "
-            f"need all passing, PASS-lines == n, and >={floor} cases")
-
-
-def v_evidence_gate_selftest(out, ctx):
-    return _counted_selftest(out, "evidence_gate", 18)
-
-
-def v_revert_log_selftest(out, ctx):
-    return _counted_selftest(out, "revert_log", 11)
 
 
 def v_gate_check_selftest(out, ctx):
@@ -526,11 +488,10 @@ def evaluate(rc, out, validator, ctx):
 
 
 def evaluate_warn(rc, out, validator, ctx):
-    """Log-only variant of evaluate(): same exit/empty/validator contract,
-    but no generic bad_tokens scan -- gate_check's healthy self-test prints
-    [FAIL] fixture lines, so that scan would warn forever and teach readers
-    to ignore WARN. Each warn validator forbids its tool's own failure
-    form instead. Result feeds WARN reporting only, never the exit code.
+    """Lenient-token variant of evaluate() for conditional self-tests whose
+    healthy output prints [FAIL] fixture lines (gate_check): same
+    exit/empty/validator contract, no generic bad_tokens scan; each such
+    validator forbids its own failure form instead. Blocking when run.
     """
     if rc != 0:
         tail = out.strip().splitlines()[-1][:140] if out.strip() else "(no output)"
@@ -538,6 +499,69 @@ def evaluate_warn(rc, out, validator, ctx):
     if not out.strip():
         return False, "", "empty output (stub/silent checker)"
     return VALIDATORS[validator](out, ctx)
+
+
+def _sha256(path):
+    try:
+        return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+    except Exception:
+        return None
+
+
+def load_selftest_state(path=None):
+    """Recorded-pass state; missing/corrupt/non-dict = {} (= run all)."""
+    try:
+        state = json.loads((path or SELFTEST_STATE).read_text())
+        return state if isinstance(state, dict) else {}
+    except Exception:
+        return {}
+
+
+def selftest_needs_run(check, state, gate_sha=None, python=None):
+    """True unless this exact tool+gate+Python already recorded a pass."""
+    name, argv = check[0], check[1]
+    if state.get("python") != (python or sys.version.split()[0]):
+        return True
+    if state.get("gate_sha256") != (gate_sha or _sha256(__file__)):
+        return True
+    entry = (state.get("tools") or {}).get(name)
+    if not isinstance(entry, dict):
+        return True
+    return entry.get("sha256") != _sha256(WS / argv[0])
+
+
+def record_selftest_passes(passed, path=None):
+    """Merge passed {name: (argv, evidence)} into state. Returns error str
+    or '' -- a write failure is not a health failure, it just means the
+    self-tests re-run next time (safe direction)."""
+    path = path or SELFTEST_STATE
+    try:
+        state = load_selftest_state(path)
+        if state.get("gate_sha256") != _sha256(__file__) or \
+                state.get("python") != sys.version.split()[0]:
+            state = {"tools": {}}
+        state["python"] = sys.version.split()[0]
+        state["gate_sha256"] = _sha256(__file__)
+        tools = state.setdefault("tools", {})
+        for name, (argv, evidence) in passed.items():
+            tools[name] = {"path": argv[0], "sha256": _sha256(WS / argv[0]),
+                           "evidence": evidence}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
+        tmp.replace(path)
+        return ""
+    except Exception as e:
+        return f"selftest state not recorded ({e}); will re-run next time"
+
+
+def combine_results(named_results):
+    """Merged line: PASS only if every part passes; evidence/reason name
+    each part so a merged failure still identifies its checker."""
+    ok = all(r[0] for _, r in named_results)
+    evidence = "; ".join(f"{n}: {r[1]}" for n, r in named_results if r[0])
+    reason = "; ".join(f"{n}: {r[2]}" for n, r in named_results if not r[0])
+    return ok, evidence, reason
 
 
 def child_env():
@@ -582,26 +606,35 @@ def overall_code(failures, quick):
     return 3 if quick else 0   # quick pass is incomplete, never a full pass
 
 
-def run(checks, label="OVERALL", quick=False, warn_checks=WARN_CHECKS):
+def run(checks, label="OVERALL", quick=False, force_selftests=False):
     ctx = live_context()
     failures = 0
     missing = missing_surfaces()
-    surf_ok = not missing and ctx["live"] > 0
+    stray = stray_skill_dirs()
+    surf_ok = not missing and ctx["live"] > 0 and not stray
     print(f"{'PASS' if surf_ok else 'FAIL'} surfaces present: "
-          f"{len(SURFACES) - len(missing)}/{len(SURFACES)} surfaces, live skills={ctx['live']}"
+          f"{len(SURFACES) - len(missing)}/{len(SURFACES)} surfaces, live skills={ctx['live']}, stray dirs={len(stray)}"
           + (f"; missing/empty: {missing}" if missing else "")
+          + (f"; stray skill dirs (no SKILL.md): {stray}" if stray else "")
           + ("; no live skill dirs" if ctx["live"] == 0 else ""))
     if not surf_ok:
         failures += 1
-        print("     fix: restore the named canonical surface(s); missing surfaces fail, never skip")
+        print("     fix: restore the named canonical surface(s) / remove or complete stray skill dir(s); missing surfaces fail, never skip")
+    # Conditional self-tests: run only the changed ones (blocking lines
+    # that run); unchanged ones are hash-verified against the recorded
+    # pass and counted in the summary, not printed as lines.
+    state = load_selftest_state()
+    cond_run = [c for c in CONDITIONAL_CHECKS
+                if force_selftests or selftest_needs_run(c, state)]
+    cond_skipped = len(CONDITIONAL_CHECKS) - len(cond_run)
+    # Jobs: routine checks + attached merged checkers + conditional runs.
+    # Each job: (check_tuple, lenient_tokens). Results keyed by name.
+    jobs = [(c, False) for c in checks]
+    jobs += [(ATTACHED[c[0]], False) for c in checks if c[0] in ATTACHED]
+    jobs += [(c[:5], c[5]) for c in cond_run]
     # Checkers are independent subprocesses (read-only; self-test writes go
-    # to unique tempdirs), so run them concurrently -- sequential sum was
-    # the bottleneck. Results are consumed in declared order below, so
-    # output, counts, and exit code are identical to the sequential gate.
-    jobs = [(c, False) for c in checks] + [(c, True) for c in warn_checks]
-    # Longest-first scheduling: retrieval+duplicates alone is ~60% of the
-    # sequential sum, so start it first and let the rest overlap it;
-    # results are restored to declared order before printing.
+    # to unique tempdirs), so run them concurrently; longest first so the
+    # rest overlap retrieval+duplicates. Declared order restored below.
     order = sorted(range(len(jobs)),
                    key=lambda i: jobs[i][0][0] != "retrieval+duplicates")
     workers = max(1, min(8, len(jobs), os.cpu_count() or 2))
@@ -609,34 +642,45 @@ def run(checks, label="OVERALL", quick=False, warn_checks=WARN_CHECKS):
         done = list(pool.map(
             lambda i: run_one(jobs[i][0][0], jobs[i][0][1], jobs[i][0][3],
                               jobs[i][0][4], ctx, warn=jobs[i][1]), order))
-    results = [None] * len(jobs)
-    for i, r in zip(order, done):
-        results[i] = r
-    for (name, argv, fix, validator, marker), (ok, evidence, reason) in \
-            zip(checks, results):
+    results = {jobs[i][0][0]: r for i, r in zip(order, done)}
+    for name, argv, fix, validator, marker in checks:
+        short = {"stale surfaces + start-packet drift": "stale",
+                 "skills validator": "validator"}.get(name, name)
+        parts = [(short, results[name])]
+        if name in ATTACHED:
+            parts.append(("drift", results[ATTACHED[name][0]]))
+        if name == "skills validator":
+            bad = provenance_form_issues()
+            parts.append(("provenance form",
+                          (not bad, "all skills provenance-form ok",
+                           f"no integration-form provenance in: {bad}")))
+        ok, evidence, reason = combine_results(parts) if len(parts) > 1 \
+            else parts[0][1]
         print(f"{'PASS' if ok else 'FAIL'} {name}: {evidence if ok else reason}"[:220])
         if not ok:
             failures += 1
             print(f"     fix: {fix}")
-    # Log-only: reported, never counted. warnings must not reach
-    # overall_code -- a warn regression is visible, not blocking.
-    warnings = 0
-    for (name, argv, fix, validator, marker), (ok, evidence, reason) in \
-            zip(warn_checks, results[len(checks):]):
-        print(f"{'PASS' if ok else 'WARN'} {name}: "
-              f"{evidence if ok else reason + ' (log-only, not blocking)'}"[:220])
-        if not ok:
-            warnings += 1
+    passed = {}
+    for name, argv, fix, validator, marker, lenient in cond_run:
+        ok, evidence, reason = results[name]
+        print(f"{'PASS' if ok else 'FAIL'} {name} (changed since recorded pass): "
+              f"{evidence if ok else reason}"[:220])
+        if ok:
+            passed[name] = (argv, evidence)
+        else:
+            failures += 1
             print(f"     fix: {fix}")
-    total = len(checks) + 1  # + surfaces line; warn checks excluded by design
-    log_only = (f"; log-only {len(warn_checks) - warnings}/{len(warn_checks)} "
-                f"pass, {warnings} warn")
+    record_err = record_selftest_passes(passed) if passed else ""
+    total = len(checks) + 1 + len(cond_run)  # + surfaces + conditional runs
+    cond = (f"; checker selftests {cond_skipped}/{len(CONDITIONAL_CHECKS)} "
+            f"unchanged since recorded pass, {len(cond_run)} run"
+            + (f"; {record_err}" if record_err else ""))
     if failures:
-        print(f"{label} FAIL ({failures} of {total} checks failed{log_only})")
+        print(f"{label} FAIL ({failures} of {total} checks failed{cond})")
     elif quick:
-        print(f"{label} PASS-INCOMPLETE ({total}/{total} run checks; retrieval+duplicates skipped, exit 3{log_only})")
+        print(f"{label} PASS-INCOMPLETE ({total}/{total} run checks; retrieval+duplicates skipped, exit 3{cond})")
     else:
-        print(f"{label} PASS ({total}/{total} checks{log_only})")
+        print(f"{label} PASS ({total}/{total} checks{cond})")
     return overall_code(failures, quick)
 
 
@@ -670,8 +714,6 @@ def self_test():
     ev("empty output", 0, "", "skills", False)
     ev("exit 1 with PASS", 1, "PASS registry frontmatter: 56 skills in sync\n", "frontmatter", False)
     ev("zero skills", 0, "0 skills, 0 issues\n", "skills", False)
-    ev("memory fake chars", 0, "MEMORY.md chars=999 budget=22000 PASS\n", "memory", False)
-    ev("memory real chars", 0, "MEMORY.md chars=100 budget=22000 PASS\n", "memory", True)
     ev("outcomes fake rows", 0, "999 rows, 0 errors, 0 warnings\n", "outcomes", False)
     ev("genesis live L-1 fails", 0, "skills=56 distribution=L-1=1 L0=41 L1=14\n", "conf_live", False)
     ev("genesis live clean", 0, "skills=56 distribution=L0=42 L1=14\n", "conf_live", True)
@@ -685,9 +727,6 @@ def self_test():
     ev("hyphenated cause id not a hedge", 0,
        "unresolved={'x': ['medium-not-checked']}\n"
        "skills_with_fitness=4 uses=10 successes=9 failures=1\n", "quality_live", True)
-    ev("eval claim selftest real", 0, "PASS eval_claim_check self-test 9/9\n", "eval_claim_selftest", True)
-    ev("eval claim selftest shrunk", 0, "PASS eval_claim_check self-test 1/1\n", "eval_claim_selftest", False)
-    ev("eval claim selftest partial", 0, "PASS eval_claim_check self-test 8/9\n", "eval_claim_selftest", False)
     ev("memory compression real", 0,
        "  MEMORY.md       100 chars\n  TOTAL 27,779 chars  (cap 36,000)\n"
        "  MEMORY.md cap 22,000; demotion target 14,000\n"
@@ -701,8 +740,6 @@ def self_test():
        "  MEMORY.md cap 22,000; demotion target 14,000\n"
        "Hard gates: a=PASS\nRESULT: PASS\n",
        "memory_compression", False)
-    ev("doc ledger selftest real", 0, "self-test PASS doc_ledger 7/7: x\n", "doc_ledger_selftest", True)
-    ev("doc ledger selftest shrunk", 0, "self-test PASS doc_ledger 2/2: x\n", "doc_ledger_selftest", False)
     ev("kernel tokens real", 0,
        "PASS kernel tokens: total=11053 budget=11500 MEMORY.md chars=100 listing_skills=116\n",
        "kernel_tokens", True)
@@ -713,10 +750,6 @@ def self_test():
        "PASS kernel tokens: total=100 budget=11500 MEMORY.md chars=999 listing_skills=116\n",
        "kernel_tokens", False)
     ev("kernel tokens stub", 0, "PASS\n", "kernel_tokens", False)
-    ev("memory budget self-raised", 0,
-       "MEMORY.md chars=100 budget=999999 PASS\n", "memory", False)
-    ev("memory budget tightened ok", 0,
-       "MEMORY.md chars=100 budget=15000 PASS\n", "memory", True)
     ev("kernel budget self-raised", 0,
        "PASS kernel tokens: total=11053 budget=999999 MEMORY.md chars=100 listing_skills=116\n",
        "kernel_tokens", False)
@@ -767,22 +800,6 @@ def self_test():
     def evw(label, rc, out, validator, want):
         cases.append((label, evaluate_warn(rc, out, validator, ctx)[0], want))
 
-    evw("evidence gate selftest real", 0,
-        "PASS case\n" * 18 + "SELF-TEST 18/18 pass\n",
-        "evidence_gate_selftest", True)
-    evw("evidence gate selftest shrunk", 0,
-        "PASS case\nSELF-TEST 1/1 pass\n", "evidence_gate_selftest", False)
-    evw("evidence gate selftest summary-only stub", 0,
-        "SELF-TEST 18/18 pass\n", "evidence_gate_selftest", False)
-    evw("evidence gate selftest FAIL case", 0,
-        "PASS case\n" * 17 + "FAIL stale blocks\nSELF-TEST 17/18 pass\n",
-        "evidence_gate_selftest", False)
-    evw("revert log selftest real", 0,
-        "PASS case\n" * 11 + "SELF-TEST 11/11 pass\n",
-        "revert_log_selftest", True)
-    evw("revert log selftest partial", 0,
-        "PASS case\n" * 10 + "SELF-TEST 10/11 pass\n",
-        "revert_log_selftest", False)
     evw("gate check selftest real (fixture FAIL lines ok)", 0,
         "  [FAIL] skill_md: trivial\n"
         "gate sweep (enforcing) over skills: promote 2/14, hold 12/14\n"
@@ -801,16 +818,52 @@ def self_test():
         "SELF-TEST PASS: bad held on all 5 gates, good+BOM promoted, "
         "11 malformed variants held without crashing\n",
         "gate_check_selftest", False)
-    evw("warn exit nonzero", 1, "SELF-TEST 18/18 pass\n",
-        "evidence_gate_selftest", False)
-    cases.append(("warn checks wired log-only",
-                  len(WARN_CHECKS) == 3
-                  and all(c[3] in VALIDATORS for c in WARN_CHECKS)
+    evw("conditional exit nonzero", 1, "SELF-TEST PASS\n",
+        "gate_check_selftest", False)
+    cases.append(("conditional selftests wired blocking, routine=11",
+                  len(CONDITIONAL_CHECKS) == 3 and len(CHECKS) + 1 == 11
+                  and all(c[3] in VALIDATORS for c in CONDITIONAL_CHECKS)
                   and not any(c[0] in [b[0] for b in CHECKS]
-                              for c in WARN_CHECKS), True))
-    cases.append(("warnings never block exit code",
-                  overall_code(0, False) == 0 and overall_code(0, True) == 3,
-                  True))
+                              for c in CONDITIONAL_CHECKS), True))
+    # lane03 folded edges: exact memory pin, stray dir, provenance form,
+    # merged line, conditional hash gate (fixture dirs, live untouched).
+    ctx_pin = dict(ctx, memory_chars=22000)
+    cases.append(("compression exact 22000 pin fails (old budget strict <)",
+                  evaluate(0, "  MEMORY.md       22,000 chars\n"
+                           "  TOTAL 27,779 chars  (cap 36,000)\n"
+                           "  MEMORY.md cap 22,000; demotion target 14,000\n"
+                           "Hard gates: a=PASS; b=PASS; c=PASS; d=PASS\n"
+                           "RESULT: PASS\n",
+                           "memory_compression", ctx_pin)[0], False))
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        (td / "good-skill").mkdir()
+        (td / "good-skill/SKILL.md").write_text("# G\nProvenance: fixture.\n")
+        (td / "stray-dir").mkdir()
+        (td / "bad-prov").mkdir()
+        (td / "bad-prov/SKILL.md").write_text("# B\n## Notes provenance\n")
+        cases.append(("stray skill dir detected",
+                      stray_skill_dirs(td) == ["stray-dir"], True))
+        cases.append(("provenance form: heading-only rejected, footer ok",
+                      provenance_form_issues(td) == ["bad-prov"], True))
+        tool = td / "tool.py"; tool.write_text("# fixture tool\n")
+        check = ("fixture selftest", [str(tool)], "fix", "skills", "x", False)
+        state = {"python": sys.version.split()[0],
+                 "gate_sha256": _sha256(__file__),
+                 "tools": {"fixture selftest": {"sha256": _sha256(tool)}}}
+        # needs_run hashes WS/argv[0]; absolute argv path joins to itself
+        cases.append(("conditional: unchanged hash skips",
+                      selftest_needs_run(check, state), False))
+        tool.write_text("# fixture tool changed\n")
+        cases.append(("conditional: changed hash runs",
+                      selftest_needs_run(check, state), True))
+        cases.append(("conditional: corrupt/empty state runs",
+                      selftest_needs_run(check, {}), True))
+    cases.append(("merged line: one part fails = line fails, named",
+                  combine_results([("stale", (True, "ok", "")),
+                                   ("drift", (False, "", "phantom"))])
+                  == (False, "stale: ok", "drift: phantom"), True))
 
     ok, _, _ = run_one("missing", ["tools/does-not-exist.py"], "skills", "x", ctx)
     cases.append(("missing checker file", ok, False))
@@ -826,7 +879,25 @@ def self_test():
     for label in bad:
         print(f"FAIL self-test case: {label}")
     print(f"SELF-TEST {'PASS' if not bad else 'FAIL'} n={len(cases)} cases, {len(bad)} wrong")
-    return 0 if not bad else 1
+    # --self-test always runs all 3 conditional checker self-tests (lane03),
+    # blocking, and records their passes for the routine hash gate.
+    live_ctx = live_context()
+    passed, cond_bad = {}, 0
+    for name, argv, fix, validator, marker, lenient in CONDITIONAL_CHECKS:
+        ok, evidence, reason = run_one(name, argv, validator, marker,
+                                       live_ctx, warn=lenient)
+        print(f"{'PASS' if ok else 'FAIL'} {name} (forced): "
+              f"{evidence if ok else reason}"[:220])
+        if ok:
+            passed[name] = (argv, evidence)
+        else:
+            cond_bad += 1
+            print(f"     fix: {fix}")
+    if passed:
+        err = record_selftest_passes(passed)
+        if err:
+            print(f"     {err}")
+    return 0 if not bad and not cond_bad else 1
 
 
 def main(argv):
