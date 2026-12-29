@@ -1,0 +1,38 @@
+# Python bytecode and test/build output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+build/
+dist/
+*.egg-info/
+
+# Local environments and secrets
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Local runtime/evaluation data: do not commit by default
+data/
+*.jsonl
+*.sqlite3
+*.db
+
+# Chess local runtime output (games, relay state, eval/ladder/A-B results)
+tools/chess/games/
+tools/chess/evidence/
+tools/chess/eval.json
+tools/chess/ladder.json
+tools/chess/ab.json
+tools/chess/book.json
+
+# Local bootstrap toolchains (SQLite/CPython builds)
+.toolchain/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db

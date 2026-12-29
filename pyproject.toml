@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "capri-agent-runtime"
+version = "0.1.0"
+description = "Provider-neutral agent runtime with authorized tool orchestration, durable tasks, and bounded context retrieval"
+readme = "README.md"
+requires-python = ">=3.15,<3.16"
+keywords = ["agent-runtime", "tool-orchestration", "durable-tasks", "sqlite", "knowledge-retrieval"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+]
+dependencies = []
+
+[project.optional-dependencies]
+provenance = ["PyNaCl>=1.5"]
+
+[project.urls]
+Repository = "https://github.com/Hamudifr/capri-runtime"
+Documentation = "https://github.com/Hamudifr/Capri/tree/main/docs"
+Issues = "https://github.com/Hamudifr/capri-runtime/issues"
+
+[project.scripts]
+capri = "capri_core.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["capri_core", "capri_runtime"]
