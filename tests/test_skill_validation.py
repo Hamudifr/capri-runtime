@@ -32,8 +32,11 @@ class SkillValidationTests(unittest.TestCase):
             self.skipTest("knowledge root not provided; proof runs in Capri knowledge.yml")
         report = validate_skill_tree(Path(knowledge))
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["summary"]["skills"], 109)
-        self.assertEqual(report["summary"]["valid"], 109)
+        # Do not pin a total: underscore-prefixed templates are excluded,
+        # and adding a valid skill must not break this repository-wide check.
+        self.assertGreater(report["summary"]["skills"], 0)
+        self.assertEqual(report["summary"]["valid"], report["summary"]["skills"])
+        self.assertEqual(report["summary"]["invalid"], 0)
         self.assertTrue(any(item["name"] == "visual-production" for item in report["skills"]))
 
     def test_ignores_skill_collection_directories_without_a_direct_manifest(self):
